@@ -1,0 +1,59 @@
+import { useState, type FormEvent } from 'react'
+import { useAuth } from '../lib/auth'
+
+export function LoginPage() {
+  const { signIn, configured } = useAuth()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await signIn(username, password)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo entrar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="login-page">
+      <form className="login-card" onSubmit={onSubmit}>
+        <img src="/logo-negro.jpg" alt="Método Bona" />
+        <h1>Método Bona</h1>
+        <p className="muted">Entrá con el usuario que te dio el Profe Bona. La sesión queda abierta en este celular.</p>
+        {!configured && (
+          <p className="error">
+            Falta configurar Supabase. Copiá <code>.env.example</code> a <code>.env.local</code> y completá la URL y la clave pública.
+          </p>
+        )}
+        <label htmlFor="username">Usuario</label>
+        <input
+          id="username"
+          autoComplete="username"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          required
+        />
+        <label htmlFor="password">Contraseña</label>
+        <input
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+        {error && <p className="error">{error}</p>}
+        <button className="btn" disabled={busy || !configured} type="submit">
+          {busy ? 'Entrando…' : 'Entrar'}
+        </button>
+      </form>
+    </div>
+  )
+}
