@@ -5,17 +5,11 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const EMAIL_DOMAIN = 'users.metodobona.app'
-
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })
-}
-
-function usernameToEmail(username: string) {
-  return `${username.trim().toLowerCase()}@${EMAIL_DOMAIN}`
 }
 
 function adminClient() {
@@ -62,34 +56,23 @@ Deno.serve(async (req) => {
       if (displayName.length < 1) return json({ error: 'Falta el nombre' }, 400)
       if (password.length < 6) return json({ error: 'La contraseña tiene que tener al menos 6 caracteres' }, 400)
 
-      const { data: created, error: createError } = await admin.auth.admin.createUser({
-        email: usernameToEmail(username),
-        password,
-        email_confirm: true,
-        user_metadata: { display_name: displayName },
+      const { data: createdId, error: createError } = await admin.rpc('create_client_account', {
+        p_username: username,
+        p_display_name: displayName,
+        p_password: password,
       })
-      if (createError || !created.user) return json({ error: createError?.message || 'No se pudo crear la cuenta' }, 400)
-
-      const { error: profileError } = await admin.from('profiles').insert({
-        id: created.user.id,
-        username,
-        display_name: displayName,
-        role: 'client',
-      })
-      if (profileError) {
-        await admin.auth.admin.deleteUser(created.user.id)
-        return json({ error: profileError.message }, 400)
-      }
-      return json({ ok: true, id: created.user.id, username })
+      if (createError || !createdId) return json({ error: createError?.message || 'No se pudo crear la cuenta' }, 400)
+      return json({ ok: true, id: createdId, username })
     }
 
     if (body.action === 'reset') {
       const clientId = String(body.client_id || '')
       const password = String(body.password || '')
       if (password.length < 6) return json({ error: 'La contraseña tiene que tener al menos 6 caracteres' }, 400)
-      const { data: client } = await admin.from('profiles').select('id, role').eq('id', clientId).maybeSingle()
-      if (!client || client.role !== 'client') return json({ error: 'Cliente no encontrado' }, 404)
-      const { error: updateError } = await admin.auth.admin.updateUserById(clientId, { password })
+      const { error: updateError } = await admin.rpc('reset_client_password', {
+        p_client_id: clientId,
+        p_password: password,
+      })
       if (updateError) return json({ error: updateError.message }, 400)
       return json({ ok: true })
     }

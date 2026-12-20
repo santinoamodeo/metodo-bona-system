@@ -10,7 +10,7 @@ PWA en español para el Profe Bona y sus clientes. Primera versión estable: log
 npm install
 ```
 
-2. Copiá el ejemplo de entorno y completá la URL y la clave pública (anon o publishable) del proyecto Supabase `metodo-bona-app`. No uses el proyecto `metodo-bona-dev`.
+2. Para desarrollo local, copiá el ejemplo de entorno y completá la URL y la clave pública del proyecto Supabase `metodo-bona-app`. No uses el proyecto `metodo-bona-dev`. La app publicada ya lleva la URL y la clave publishable, que son públicas por diseño.
 
 ```bash
 cp .env.example .env.local
