@@ -1,12 +1,14 @@
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { brandLogo, ThemeToggle, useTheme } from './components/ThemeToggle'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ClientHome, WorkoutPage } from './pages/ClientHome'
 import { LoginPage } from './pages/LoginPage'
-import { SurveysPlaceholder } from './pages/SurveysPlaceholder'
+import { PaymentsPage, ProgressPage, ReportsPage, SurveysPage } from './pages/OpsPages'
 import { ClientDetailPage, ClientHistoryPage, WorkoutDetailPage } from './pages/HistoryPages'
+import { DaySessionPage, PlanPage } from './pages/TrainingPages'
 import { ClientsPage, RoutinesPage, TrainerHome } from './pages/TrainerHome'
 
-function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'history' | 'exit' }) {
+function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'history' | 'plan' | 'pay' | 'exit' }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
   if (name === 'home') {
     return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" /></svg>
@@ -16,6 +18,12 @@ function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'hist
   }
   if (name === 'routine') {
     return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M7 4h10v16H7z" /><path {...common} d="M9 8h6M9 12h6M9 16h4" /></svg>
+  }
+  if (name === 'plan') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M5 6h14M5 12h14M5 18h9" /><circle {...common} cx="18.5" cy="18" r="1.4" /></svg>
+  }
+  if (name === 'pay') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><rect {...common} x="3" y="6" width="18" height="12" rx="2" /><path {...common} d="M3 10h18" /></svg>
   }
   if (name === 'survey') {
     return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M5 5h14v11H8l-3 3z" /></svg>
@@ -29,6 +37,7 @@ function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'hist
 function Shell() {
   const { ready, session, profile, signOut, error } = useAuth()
   const navigate = useNavigate()
+  const { theme, toggleTheme } = useTheme()
 
   if (!ready) {
     return (
@@ -38,18 +47,36 @@ function Shell() {
     )
   }
 
-  if (!session || !profile) return <LoginPage />
+  if (!session || !profile) return <LoginPage theme={theme} onToggleTheme={toggleTheme} />
+
+  if (profile.role === 'client' && profile.active === false) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <div className="login-theme">
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          </div>
+          <h1>Acceso pausado</h1>
+          <p className="page-lead">El Profe pausó esta cuenta. Cuando la reactive, volvés a entrar con tu usuario.</p>
+          <button className="btn" type="button" onClick={() => void signOut()}>Salir</button>
+        </div>
+      </div>
+    )
+  }
 
   const isTrainer = profile.role === 'trainer'
 
   return (
-    <div className="app-shell">
+    <div className={isTrainer ? 'app-shell trainer' : 'app-shell'}>
       <header className="topbar">
         <NavLink to="/" className="brand">
-          <img src="/logo-negro.jpg" alt="" />
+          <img src={brandLogo(theme)} alt="" />
           Método Bona
         </NavLink>
-        <span className="who">{profile.display_name}</span>
+        <div className="top-actions">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          <span className="who">{profile.display_name}</span>
+        </div>
       </header>
       <main className="main">
         {error && <p className="error">{error}</p>}
@@ -58,10 +85,15 @@ function Shell() {
           {isTrainer && <Route path="/clientes" element={<ClientsPage />} />}
           {isTrainer && <Route path="/clientes/:clientId" element={<ClientDetailPage />} />}
           {isTrainer && <Route path="/rutinas" element={<RoutinesPage />} />}
+          {isTrainer && <Route path="/plan" element={<PlanPage />} />}
+          {isTrainer && <Route path="/reportes" element={<ReportsPage />} />}
+          <Route path="/pagos" element={<PaymentsPage />} />
           {!isTrainer && <Route path="/rutina/:assignmentId" element={<WorkoutPage />} />}
+          {!isTrainer && <Route path="/dia/:dayId" element={<DaySessionPage />} />}
           {!isTrainer && <Route path="/historial" element={<ClientHistoryPage />} />}
+          {!isTrainer && <Route path="/progreso" element={<ProgressPage />} />}
           <Route path="/historial/:workoutId" element={<WorkoutDetailPage />} />
-          <Route path="/encuestas" element={<SurveysPlaceholder />} />
+          <Route path="/encuestas" element={<SurveysPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
@@ -69,9 +101,13 @@ function Shell() {
         <div className="nav-inner">
           <NavLink to="/" end><Icon name="home" />Inicio</NavLink>
           {isTrainer && <NavLink to="/clientes"><Icon name="people" />Clientes</NavLink>}
-        {isTrainer && <NavLink to="/rutinas"><Icon name="routine" />Rutinas</NavLink>}
-        {!isTrainer && <NavLink to="/historial"><Icon name="history" />Historial</NavLink>}
-        <NavLink to="/encuestas"><Icon name="survey" />Encuestas</NavLink>
+          {isTrainer && <NavLink to="/plan"><Icon name="plan" />Plan</NavLink>}
+          {isTrainer && <NavLink className="nav-extra" to="/rutinas"><Icon name="routine" />Rutinas</NavLink>}
+          {!isTrainer && <NavLink to="/historial"><Icon name="history" />Historial</NavLink>}
+          {!isTrainer && <NavLink to="/progreso"><Icon name="routine" />Progreso</NavLink>}
+          {isTrainer && <NavLink className="nav-extra" to="/reportes"><Icon name="history" />Reportes</NavLink>}
+          <NavLink className={isTrainer ? 'nav-extra' : undefined} to="/pagos"><Icon name="pay" />Cuotas</NavLink>
+          <NavLink to="/encuestas"><Icon name="survey" />Encuestas</NavLink>
           <button
             type="button"
             onClick={() => {

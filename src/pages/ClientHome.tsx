@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import type { Routine, RoutineAssignment, RoutineExercise } from '../lib/types'
+import { dayLabel } from '../lib/days'
+import type { Routine, RoutineAssignment, RoutineDay, RoutineExercise } from '../lib/types'
+import { Phrase } from '../components/Phrase'
+import { RestTimer } from '../components/RestTimer'
+import { ClientFiles, useOpenPayments } from './OpsPages'
 
 type AssignmentView = RoutineAssignment & { routines: Routine | null }
 
@@ -11,11 +15,15 @@ const FELT_OPTIONS = ['Bien', 'Cansado', 'Con molestia']
 export function ClientHome() {
   const { profile } = useAuth()
   const [items, setItems] = useState<AssignmentView[]>([])
+  const [nextDay, setNextDay] = useState<{ id: string; day_number: number; title: string | null; routine: string } | null>(null)
+  const [pendingSurveys, setPendingSurveys] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const pendingPayments = useOpenPayments(profile?.id)
 
   useEffect(() => {
     if (!supabase || !profile) return
-    supabase
+    const client = supabase
+    client
       .from('routine_assignments')
       .select('*, routines(*)')
       .eq('client_id', profile.id)
@@ -24,15 +32,57 @@ export function ClientHome() {
         if (loadError) setError(loadError.message)
         else setItems((data || []) as AssignmentView[])
       })
+
+    client
+      .from('routines')
+      .select('*')
+      .eq('client_id', profile.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(async ({ data: routine, error: routineError }) => {
+        if (routineError) {
+          setError(routineError.message)
+          return
+        }
+        if (!routine) return
+        const [{ data: days }, { data: done }] = await Promise.all([
+          client.from('routine_days').select('*').eq('routine_id', routine.id).order('day_number'),
+          client.from('workout_logs').select('day_id').eq('client_id', profile.id).not('completed_at', 'is', null),
+        ])
+        const completed = new Set((done || []).map((row) => row.day_id).filter(Boolean))
+        const ordered = (days || []) as RoutineDay[]
+        const upcoming = ordered.find((day) => !completed.has(day.id)) || ordered[0]
+        if (upcoming) setNextDay({ id: upcoming.id, day_number: upcoming.day_number, title: upcoming.title, routine: routine.name })
+      })
+
+    client
+      .from('survey_assignments')
+      .select('id', { count: 'exact', head: true })
+      .eq('client_id', profile.id)
+      .is('completed_at', null)
+      .then(({ count }) => setPendingSurveys(count || 0))
   }, [profile])
 
   return (
     <section>
       <p className="page-kicker">Tu entrenamiento</p>
       <h1 className="page-title">Hola, {profile?.display_name}</h1>
+      <Phrase />
       <p className="page-lead">Abrí la rutina y anotá cada serie con el pulgar.</p>
+      {pendingPayments > 0 && <Link className="notice" to="/pagos">{pendingPayments === 1 ? 'Tenés 1 cuota pendiente' : `Tenés ${pendingPayments} cuotas pendientes`}</Link>}
+      {pendingSurveys > 0 && <Link className="notice" to="/encuestas">{pendingSurveys === 1 ? 'Tenés 1 encuesta pendiente' : `Tenés ${pendingSurveys} encuestas pendientes`}</Link>}
       {error && <p className="error notice">{error}</p>}
-      {items.length === 0 && <p className="empty">Todavía no tenés una rutina asignada.</p>}
+      {nextDay && (
+        <Link className="routine-card" to={`/dia/${nextDay.id}`}>
+          <span>
+            <strong>{nextDay.routine}</strong>
+            <span className="muted">{dayLabel(nextDay)} · próxima sesión</span>
+          </span>
+          <span className="go">Empezar</span>
+        </Link>
+      )}
+      {items.length === 0 && !nextDay && <p className="empty">Todavía no tenés una rutina asignada.</p>}
       {items.map((item) => (
         <Link key={item.id} className="routine-card" to={`/rutina/${item.id}`}>
           <span>
@@ -42,7 +92,10 @@ export function ClientHome() {
           <span className="go">Abrir</span>
         </Link>
       ))}
+      <Link className="btn secondary" to="/progreso">Ver progreso</Link>
+      <Link className="btn secondary" to="/pagos">Ver cuotas</Link>
       <Link className="btn secondary" to="/historial">Ver historial</Link>
+      {profile && <ClientFiles clientId={profile.id} canUpload={false} />}
     </section>
   )
 }
@@ -66,6 +119,16 @@ export function WorkoutPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [needsWellness, setNeedsWellness] = useState(false)
+  const [workoutId, setWorkoutId] = useState<string | null>(null)
+  const [restLeft, setRestLeft] = useState<number | null>(null)
+  const stopRest = useCallback(() => setRestLeft(null), [])
+  const [scores, setScores] = useState<{ sleep: number | null; stress: number | null; fatigue: number | null; soreness: number | null }>({
+    sleep: null,
+    stress: null,
+    fatigue: null,
+    soreness: null,
+  })
 
   useEffect(() => {
     if (!supabase || !assignmentId) return
@@ -104,9 +167,24 @@ export function WorkoutPage() {
           }))
         }
         setDrafts(nextDrafts)
+        if (!profile) return
+        const { data: open } = await client
+          .from('workout_logs')
+          .select('id')
+          .eq('client_id', profile.id)
+          .eq('assignment_id', assignmentId)
+          .is('completed_at', null)
+          .order('performed_at', { ascending: false })
+          .limit(1)
+        if (open?.[0]) {
+          setWorkoutId(open[0].id)
+          setNeedsWellness(false)
+        } else {
+          setNeedsWellness(true)
+        }
         setLoaded(true)
       })
-  }, [assignmentId])
+  }, [assignmentId, profile])
 
   const canSave = useMemo(() => exercises.length > 0, [exercises.length])
 
@@ -118,9 +196,45 @@ export function WorkoutPage() {
     })
   }
 
-  async function save(event: FormEvent) {
+  async function startSession(event: FormEvent) {
     event.preventDefault()
     if (!supabase || !profile || !assignmentId) return
+    if (scores.sleep === null || scores.stress === null || scores.fatigue === null || scores.soreness === null) return
+    setBusy(true)
+    setError(null)
+    const { data: wellness, error: wellnessError } = await supabase
+      .from('wellness_checks')
+      .insert({
+        client_id: profile.id,
+        sleep: scores.sleep,
+        stress: scores.stress,
+        fatigue: scores.fatigue,
+        soreness: scores.soreness,
+      })
+      .select('id')
+      .single()
+    if (wellnessError || !wellness) {
+      setBusy(false)
+      setError(wellnessError?.message || 'No se pudo guardar el wellness')
+      return
+    }
+    const { data: workout, error: workoutError } = await supabase
+      .from('workout_logs')
+      .insert({ client_id: profile.id, assignment_id: assignmentId, wellness_id: wellness.id })
+      .select('id')
+      .single()
+    setBusy(false)
+    if (workoutError || !workout) {
+      setError(workoutError?.message || 'No se pudo empezar la sesión')
+      return
+    }
+    setWorkoutId(workout.id)
+    setNeedsWellness(false)
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase || !profile || !assignmentId || !workoutId) return
     setBusy(true)
     setError(null)
     setMessage(null)
@@ -141,29 +255,63 @@ export function WorkoutPage() {
       setError('Anotá al menos una serie antes de guardar')
       return
     }
-    const { data: log, error: logError } = await supabase
-      .from('workout_logs')
-      .insert({
-        client_id: profile.id,
-        assignment_id: assignmentId,
-        felt: felt.trim() || null,
-        notes: notes.trim() || null,
-      })
-      .select('*')
-      .single()
-    if (logError || !log) {
-      setBusy(false)
-      setError(logError?.message || 'No se pudo guardar el entrenamiento')
-      return
-    }
-    const rows = pending.map((set) => ({ ...set, workout_log_id: log.id }))
+    const rows = pending.map((set) => ({ ...set, workout_log_id: workoutId }))
     const { error: insertError } = await supabase.from('set_logs').insert(rows)
-    setBusy(false)
     if (insertError) {
+      setBusy(false)
       setError(insertError.message)
       return
     }
+    const { error: closeError } = await supabase
+      .from('workout_logs')
+      .update({
+        felt: felt.trim() || null,
+        notes: notes.trim() || null,
+        completed_at: new Date().toISOString(),
+      })
+      .eq('id', workoutId)
+    setBusy(false)
+    if (closeError) {
+      setError(closeError.message)
+      return
+    }
     setMessage('Entrenamiento guardado')
+  }
+
+  if (loaded && needsWellness) {
+    const items = [
+      ['sleep', 'Calidad del sueño'],
+      ['stress', 'Estrés'],
+      ['fatigue', 'Fatiga'],
+      ['soreness', 'Dolor muscular'],
+    ] as const
+    return (
+      <form onSubmit={startSession}>
+        <Link className="back" to="/">← Tus rutinas</Link>
+        <p className="page-kicker">Antes de empezar</p>
+        <h1 className="page-title">Wellness</h1>
+        <p className="page-lead">1 es mejor y 7 es peor. Sin esto no arranca la sesión.</p>
+        {items.map(([key, label]) => (
+          <section className="card" key={key}>
+            <h2>{label}</h2>
+            <div className="score-row">
+              {[1, 2, 3, 4, 5, 6, 7].map((value) => (
+                <button
+                  key={value}
+                  className={scores[key] === value ? 'score on' : 'score'}
+                  type="button"
+                  onClick={() => setScores((current) => ({ ...current, [key]: value }))}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+        {error && <p className="error notice">{error}</p>}
+        <button className="btn" disabled={busy || items.some(([key]) => scores[key] === null)} type="submit">Empezar sesión</button>
+      </form>
+    )
   }
 
   return (
@@ -171,6 +319,7 @@ export function WorkoutPage() {
       <Link className="back" to="/">← Tus rutinas</Link>
       <p className="page-kicker">Rutina</p>
       <h1 className="page-title">{routine?.name || 'Rutina'}</h1>
+      {restLeft !== null && <RestTimer seconds={restLeft} onDone={stopRest} />}
       {!loaded && <p className="page-lead">Cargando rutina…</p>}
       {loaded && exercises.map((exercise) => (
         <section className="card exercise-block" key={exercise.id}>
@@ -219,6 +368,11 @@ export function WorkoutPage() {
                 value={set.notes}
                 onChange={(e) => updateSet(exercise.id, index, { notes: e.target.value })}
               />
+              {(exercise.rest_seconds ?? 90) > 0 && (
+                <button className="btn secondary" type="button" onClick={() => setRestLeft(exercise.rest_seconds ?? 90)}>
+                  Terminé la serie · descanso {exercise.rest_seconds ?? 90}s
+                </button>
+              )}
             </div>
           ))}
         </section>
@@ -245,7 +399,7 @@ export function WorkoutPage() {
         {error && <p className="error notice">{error}</p>}
       </section>
       <div className="save-bar">
-        <button className="btn" disabled={busy || !canSave || !loaded} type="submit">Guardar series</button>
+        <button className="btn" disabled={busy || !canSave || !loaded || Boolean(message)} type="submit">Guardar series</button>
       </div>
     </form>
   )
