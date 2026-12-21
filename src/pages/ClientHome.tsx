@@ -6,6 +6,8 @@ import type { Routine, RoutineAssignment, RoutineExercise } from '../lib/types'
 
 type AssignmentView = RoutineAssignment & { routines: Routine | null }
 
+const FELT_OPTIONS = ['Bien', 'Cansado', 'Con molestia']
+
 export function ClientHome() {
   const { profile } = useAuth()
   const [items, setItems] = useState<AssignmentView[]>([])
@@ -25,14 +27,19 @@ export function ClientHome() {
   }, [profile])
 
   return (
-    <section className="card">
-      <h1>Hola, {profile?.display_name}</h1>
-      <p className="muted">Abrí tu rutina y anotá cada serie.</p>
-      {error && <p className="error">{error}</p>}
-      {items.length === 0 && <p className="muted">Todavía no tenés una rutina asignada.</p>}
+    <section>
+      <p className="page-kicker">Tu entrenamiento</p>
+      <h1 className="page-title">Hola, {profile?.display_name}</h1>
+      <p className="page-lead">Abrí la rutina y anotá cada serie con el pulgar.</p>
+      {error && <p className="error notice">{error}</p>}
+      {items.length === 0 && <p className="empty">Todavía no tenés una rutina asignada.</p>}
       {items.map((item) => (
-        <Link key={item.id} className="list-btn" to={`/rutina/${item.id}`} style={{ display: 'block', textDecoration: 'none' }}>
-          {item.routines?.name || 'Rutina'}
+        <Link key={item.id} className="routine-card" to={`/rutina/${item.id}`}>
+          <span>
+            <strong>{item.routines?.name || 'Rutina'}</strong>
+            <span className="muted">Tocá para cargar las series</span>
+          </span>
+          <span className="go">Abrir</span>
         </Link>
       ))}
     </section>
@@ -159,52 +166,86 @@ export function WorkoutPage() {
   }
 
   return (
-    <form className="card" onSubmit={save}>
-      <h1>{routine?.name || 'Rutina'}</h1>
-      {!loaded && <p className="muted">Cargando rutina…</p>}
+    <form className="workout-form" onSubmit={save}>
+      <Link className="back" to="/">← Tus rutinas</Link>
+      <p className="page-kicker">Rutina</p>
+      <h1 className="page-title">{routine?.name || 'Rutina'}</h1>
+      {!loaded && <p className="page-lead">Cargando rutina…</p>}
       {loaded && exercises.map((exercise) => (
-        <div className="exercise-block" key={exercise.id}>
-          <h2>{exercise.name}</h2>
-          <p className="muted">{exercise.target_sets} series · {exercise.target_reps} reps</p>
+        <section className="card exercise-block" key={exercise.id}>
+          <div className="exercise-head">
+            <h2>{exercise.name}</h2>
+            <span className="muted">{exercise.target_sets} × {exercise.target_reps}</span>
+          </div>
           {(drafts[exercise.id] || []).map((set, index) => (
-            <div key={index}>
+            <div className="set-card" key={index}>
+              <span className="set-label">Serie {index + 1}</span>
               <div className="set-grid">
-                <span>{index + 1}</span>
-                <input
-                  inputMode="decimal"
-                  placeholder="kg"
-                  value={set.weight}
-                  onChange={(e) => updateSet(exercise.id, index, { weight: e.target.value })}
-                />
-                <input
-                  inputMode="numeric"
-                  placeholder="reps"
-                  value={set.reps}
-                  onChange={(e) => updateSet(exercise.id, index, { reps: e.target.value })}
-                />
-                <input
-                  inputMode="decimal"
-                  placeholder="RPE"
-                  value={set.rpe}
-                  onChange={(e) => updateSet(exercise.id, index, { rpe: e.target.value })}
-                />
+                <div>
+                  <label htmlFor={`${exercise.id}-${index}-kg`}>Kg</label>
+                  <input
+                    id={`${exercise.id}-${index}-kg`}
+                    inputMode="decimal"
+                    placeholder=""
+                    value={set.weight}
+                    onChange={(e) => updateSet(exercise.id, index, { weight: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${exercise.id}-${index}-reps`}>Reps</label>
+                  <input
+                    id={`${exercise.id}-${index}-reps`}
+                    inputMode="numeric"
+                    placeholder=""
+                    value={set.reps}
+                    onChange={(e) => updateSet(exercise.id, index, { reps: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${exercise.id}-${index}-rpe`}>RPE</label>
+                  <input
+                    id={`${exercise.id}-${index}-rpe`}
+                    inputMode="decimal"
+                    placeholder=""
+                    value={set.rpe}
+                    onChange={(e) => updateSet(exercise.id, index, { rpe: e.target.value })}
+                  />
+                </div>
               </div>
               <input
+                className="set-note"
                 placeholder="Nota de la serie"
                 value={set.notes}
                 onChange={(e) => updateSet(exercise.id, index, { notes: e.target.value })}
               />
             </div>
           ))}
-        </div>
+        </section>
       ))}
-      <label htmlFor="felt">Cómo te sentiste</label>
-      <input id="felt" value={felt} onChange={(e) => setFelt(e.target.value)} placeholder="Bien, cansado, con molestia…" />
-      <label htmlFor="notes">Notas del entrenamiento</label>
-      <textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {message && <p className="ok">{message}</p>}
-      {error && <p className="error">{error}</p>}
-      <button className="btn" disabled={busy || !canSave || !loaded} type="submit">Guardar series</button>
+      <section className="card">
+        <h2>Cómo te fue</h2>
+        <div className="chips">
+          {FELT_OPTIONS.map((option) => (
+            <button
+              key={option}
+              className={felt === option ? 'chip on' : 'chip'}
+              type="button"
+              onClick={() => setFelt(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+        <label htmlFor="felt">O escribilo</label>
+        <input id="felt" value={felt} onChange={(e) => setFelt(e.target.value)} placeholder="Bien, cansado, con molestia…" />
+        <label htmlFor="notes">Notas del entrenamiento</label>
+        <textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        {message && <p className="ok notice">{message}</p>}
+        {error && <p className="error notice">{error}</p>}
+      </section>
+      <div className="save-bar">
+        <button className="btn" disabled={busy || !canSave || !loaded} type="submit">Guardar series</button>
+      </div>
     </form>
   )
 }

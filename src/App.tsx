@@ -1,17 +1,35 @@
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ClientHome, WorkoutPage } from './pages/ClientHome'
 import { LoginPage } from './pages/LoginPage'
 import { SurveysPlaceholder } from './pages/SurveysPlaceholder'
 import { ClientsPage, RoutinesPage, TrainerHome } from './pages/TrainerHome'
 
+function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'exit' }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+  if (name === 'home') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" /></svg>
+  }
+  if (name === 'people') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1" /><circle {...common} cx="9.5" cy="8" r="3" /><path {...common} d="M20 19v-1a3.5 3.5 0 0 0-2.5-3.3" /><path {...common} d="M16 5.2a3 3 0 0 1 0 5.6" /></svg>
+  }
+  if (name === 'routine') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M7 4h10v16H7z" /><path {...common} d="M9 8h6M9 12h6M9 16h4" /></svg>
+  }
+  if (name === 'survey') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M5 5h14v11H8l-3 3z" /></svg>
+  }
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M10 5H6v14h4" /><path {...common} d="M14 12H8" /><path {...common} d="m16 8 4 4-4 4" /></svg>
+}
+
 function Shell() {
   const { ready, session, profile, signOut, error } = useAuth()
+  const navigate = useNavigate()
 
   if (!ready) {
     return (
       <div className="login-page">
-        <p>Cargando…</p>
+        <p className="muted">Cargando…</p>
       </div>
     )
   }
@@ -27,7 +45,7 @@ function Shell() {
           <img src="/logo-negro.jpg" alt="" />
           Método Bona
         </NavLink>
-        <span className="muted">{profile.display_name}</span>
+        <span className="who">{profile.display_name}</span>
       </header>
       <main className="main">
         {error && <p className="error">{error}</p>}
@@ -41,11 +59,20 @@ function Shell() {
         </Routes>
       </main>
       <nav className="nav">
-        <NavLink to="/" end>Inicio</NavLink>
-        {isTrainer && <NavLink to="/clientes">Clientes</NavLink>}
-        {isTrainer && <NavLink to="/rutinas">Rutinas</NavLink>}
-        <NavLink to="/encuestas">Encuestas</NavLink>
-        <button type="button" onClick={() => signOut()}>Salir</button>
+        <div className="nav-inner">
+          <NavLink to="/" end><Icon name="home" />Inicio</NavLink>
+          {isTrainer && <NavLink to="/clientes"><Icon name="people" />Clientes</NavLink>}
+          {isTrainer && <NavLink to="/rutinas"><Icon name="routine" />Rutinas</NavLink>}
+          <NavLink to="/encuestas"><Icon name="survey" />Encuestas</NavLink>
+          <button
+            type="button"
+            onClick={() => {
+              void signOut().then(() => navigate('/', { replace: true }))
+            }}
+          >
+            <Icon name="exit" />Salir
+          </button>
+        </div>
       </nav>
     </div>
   )
