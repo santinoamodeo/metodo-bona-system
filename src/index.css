@@ -451,6 +451,28 @@ textarea::placeholder {
   margin-top: 12px;
 }
 
+.score-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.score {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--black);
+  color: var(--white);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.score.on {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: var(--black);
+}
+
 @media (min-width: 720px) {
   .main { padding-top: 28px; }
   .page-title { font-size: 2.2rem; }

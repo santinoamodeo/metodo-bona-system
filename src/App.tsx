@@ -4,6 +4,7 @@ import { ClientHome, WorkoutPage } from './pages/ClientHome'
 import { LoginPage } from './pages/LoginPage'
 import { SurveysPlaceholder } from './pages/SurveysPlaceholder'
 import { ClientDetailPage, ClientHistoryPage, WorkoutDetailPage } from './pages/HistoryPages'
+import { DaySessionPage, PlanPage } from './pages/TrainingPages'
 import { ClientsPage, RoutinesPage, TrainerHome } from './pages/TrainerHome'
 
 function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'history' | 'exit' }) {
@@ -58,7 +59,9 @@ function Shell() {
           {isTrainer && <Route path="/clientes" element={<ClientsPage />} />}
           {isTrainer && <Route path="/clientes/:clientId" element={<ClientDetailPage />} />}
           {isTrainer && <Route path="/rutinas" element={<RoutinesPage />} />}
+          {isTrainer && <Route path="/plan" element={<PlanPage />} />}
           {!isTrainer && <Route path="/rutina/:assignmentId" element={<WorkoutPage />} />}
+          {!isTrainer && <Route path="/dia/:dayId" element={<DaySessionPage />} />}
           {!isTrainer && <Route path="/historial" element={<ClientHistoryPage />} />}
           <Route path="/historial/:workoutId" element={<WorkoutDetailPage />} />
           <Route path="/encuestas" element={<SurveysPlaceholder />} />

@@ -3,13 +3,13 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../lib/types'
-import { formatWhen, groupSets, loadWorkout, loadWorkouts, type LoggedSet, type WorkoutSummary } from '../lib/workouts'
+import { formatWhen, groupSets, loadWorkout, loadWorkouts, workoutTitle, type LoggedSet, type WorkoutSummary } from '../lib/workouts'
 
 function WorkoutCard({ workout, showClient }: { workout: WorkoutSummary; showClient?: boolean }) {
   return (
     <Link className="routine-card" to={`/historial/${workout.id}`}>
       <span>
-        <strong>{workout.routine_assignments?.routines?.name || 'Entrenamiento'}</strong>
+        <strong>{workoutTitle(workout)}</strong>
         <span className="muted">
           {showClient ? `${workout.profiles?.display_name || 'Cliente'} · ` : ''}
           {formatWhen(workout.performed_at)}
@@ -115,7 +115,7 @@ export function WorkoutDetailPage() {
     <section>
       <Link className="back" to={backTo}>← Volver</Link>
       <p className="page-kicker">Entrenamiento</p>
-      <h1 className="page-title">{workout?.routine_assignments?.routines?.name || 'Sesión'}</h1>
+      <h1 className="page-title">{workout ? workoutTitle(workout) : 'Sesión'}</h1>
       {workout && (
         <p className="page-lead">
           {profile?.role === 'trainer' ? `${workout.profiles?.display_name || 'Cliente'} · ` : ''}
@@ -132,7 +132,7 @@ export function WorkoutDetailPage() {
             <div className="set-card" key={set.id}>
               <span className="set-label">Serie {set.set_number}</span>
               <p className="set-readout">
-                {set.weight_kg ?? '—'} kg · {set.reps ?? '—'} reps · RPE {set.rpe ?? '—'}
+                {set.weight_kg ?? '—'} kg · {set.reps ?? '—'} reps · {set.rir != null ? `RIR ${set.rir}` : `RPE ${set.rpe ?? '—'}`}
               </p>
               {set.notes && <p className="muted">{set.notes}</p>}
             </div>

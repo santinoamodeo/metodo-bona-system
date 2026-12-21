@@ -14,7 +14,7 @@ export function TrainerHome() {
     if (!supabase) return
     Promise.all([
       supabase.from('profiles').select('*').eq('role', 'client').order('display_name'),
-      supabase.from('routines').select('*').order('created_at', { ascending: false }),
+      supabase.from('routines').select('*').is('client_id', null).order('created_at', { ascending: false }),
       supabase.from('routine_assignments').select('*'),
     ]).then(([c, r, a]) => {
       if (c.error || r.error || a.error) {
@@ -48,7 +48,8 @@ export function TrainerHome() {
       <section className="card" style={{ marginTop: 16 }}>
         <h2>Asignaciones</h2>
         <p className="muted">{assignments.length} {assignments.length === 1 ? 'rutina asignada' : 'rutinas asignadas'}</p>
-        <Link className="btn" to="/rutinas">Armar y asignar</Link>
+        <Link className="btn" to="/plan">Armar rutina por días</Link>
+        <Link className="btn secondary" to="/rutinas">Rutinas anteriores</Link>
       </section>
       <section>
         <h2>Entrenamientos recientes</h2>
@@ -186,7 +187,7 @@ export function RoutinesPage() {
   async function refresh() {
     if (!supabase) return
     const [r, c] = await Promise.all([
-      supabase.from('routines').select('*').order('created_at', { ascending: false }),
+      supabase.from('routines').select('*').is('client_id', null).order('created_at', { ascending: false }),
       supabase.from('profiles').select('*').eq('role', 'client').order('display_name'),
     ])
     if (r.error || c.error) setError(r.error?.message || c.error?.message || 'Error')
