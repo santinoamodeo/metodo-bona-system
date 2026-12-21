@@ -81,7 +81,7 @@ export function PlanPage() {
     setDayNumber(String(Math.min(21, lastDay + 1)))
     const activeDay = nextDays.some((day) => day.id === dayId) ? dayId : nextDays[0]?.id || ''
     setSelectedDay(activeDay)
-    setDayTitle(nextDays.find((day) => day.id === activeDay)?.title || '')
+    if (activeDay !== selectedDay) setDayTitle(nextDays.find((day) => day.id === activeDay)?.title || '')
     if (!activeDay) {
       setDayExercises([])
       return

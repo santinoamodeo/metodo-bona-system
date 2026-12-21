@@ -24,9 +24,9 @@ export function TrainerHome() {
       client.from('payments').select('id', { count: 'exact', head: true }).is('paid_on', null),
       client.from('survey_assignments').select('id', { count: 'exact', head: true }).is('completed_at', null),
       client.from('workout_logs').select('id', { count: 'exact', head: true }).not('completed_at', 'is', null).gte('performed_at', weekAgo),
-      client.from('workout_logs').select('id, performed_at, profiles(display_name)').not('completed_at', 'is', null).order('performed_at', { ascending: false }).limit(4),
-      client.from('wellness_checks').select('id, created_at, profiles(display_name)').order('created_at', { ascending: false }).limit(3),
-      client.from('survey_assignments').select('id, completed_at, profiles(display_name), surveys(title)').not('completed_at', 'is', null).order('completed_at', { ascending: false }).limit(3),
+      client.from('workout_logs').select('id, performed_at, profiles(display_name)').not('completed_at', 'is', null).order('performed_at', { ascending: false }).limit(8),
+      client.from('wellness_checks').select('id, created_at, profiles(display_name)').order('created_at', { ascending: false }).limit(8),
+      client.from('survey_assignments').select('id, completed_at, profiles(display_name), surveys(title)').not('completed_at', 'is', null).order('completed_at', { ascending: false }).limit(8),
     ]).then(([c, a, pay, surveys, recent, workouts, wellness, answered]) => {
       if (c.error || a.error) {
         setError(c.error?.message || a.error?.message || 'Error al cargar')
@@ -38,19 +38,22 @@ export function TrainerHome() {
       setPendingSurveys(surveys.error ? 0 : surveys.count || 0)
       setRecentWorkouts(recent.count || 0)
       const notes = [
-        ...((workouts.data || []) as unknown as { id: string; profiles: { display_name: string } | null }[]).map((row) => ({
+        ...((workouts.data || []) as unknown as { id: string; performed_at: string; profiles: { display_name: string } | null }[]).map((row) => ({
           id: `w-${row.id}`,
+          at: row.performed_at,
           text: `${row.profiles?.display_name || 'Alumno'} completó un entrenamiento`,
         })),
-        ...((wellness.data || []) as unknown as { id: string; profiles: { display_name: string } | null }[]).map((row) => ({
+        ...((wellness.data || []) as unknown as { id: string; created_at: string; profiles: { display_name: string } | null }[]).map((row) => ({
           id: `v-${row.id}`,
+          at: row.created_at,
           text: `${row.profiles?.display_name || 'Alumno'} registró Wellness`,
         })),
-        ...((answered.error ? [] : answered.data || []) as unknown as { id: string; profiles: { display_name: string } | null; surveys: { title: string } | null }[]).map((row) => ({
+        ...((answered.error ? [] : answered.data || []) as unknown as { id: string; completed_at: string; profiles: { display_name: string } | null; surveys: { title: string } | null }[]).map((row) => ({
           id: `s-${row.id}`,
+          at: row.completed_at,
           text: `${row.profiles?.display_name || 'Alumno'} respondió ${row.surveys?.title || 'una encuesta'}`,
         })),
-      ]
+      ].sort((a, b) => b.at.localeCompare(a.at))
       setActivity(notes.slice(0, 8))
     })
   }, [])
@@ -108,6 +111,7 @@ export function TrainerHome() {
 export function ClientsPage() {
   const [clients, setClients] = useState<Profile[]>([])
   const [pendingPay, setPendingPay] = useState<Record<string, number>>({})
+  const [paymentsLoaded, setPaymentsLoaded] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'todos' | 'activos' | 'pausados' | 'cuota'>('todos')
   const [displayName, setDisplayName] = useState('')
@@ -127,11 +131,17 @@ export function ClientsPage() {
     ])
     if (loadError) setError(loadError.message)
     else setClients((data || []) as Profile[])
+    if (payments.error) {
+      setPaymentsLoaded(false)
+      setError(payments.error.message)
+      return
+    }
     const counts: Record<string, number> = {}
     for (const row of payments.data || []) {
       counts[row.client_id] = (counts[row.client_id] || 0) + 1
     }
     setPendingPay(counts)
+    setPaymentsLoaded(true)
   }
 
   useEffect(() => {
@@ -250,7 +260,7 @@ export function ClientsPage() {
               <span className="muted">
                 @{client.username}
                 {client.active === false ? ' · pausado' : ' · activo'}
-                {(pendingPay[client.id] || 0) > 0 ? ' · cuota pendiente' : ' · cuota al día'}
+                {!paymentsLoaded ? ' · cuota sin cargar' : (pendingPay[client.id] || 0) > 0 ? ' · cuota pendiente' : ' · cuota al día'}
               </span>
             </span>
             <span className="go">Ver</span>

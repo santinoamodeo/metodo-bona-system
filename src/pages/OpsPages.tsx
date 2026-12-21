@@ -363,15 +363,24 @@ export function SurveysPage() {
       setError('Respondé todas las preguntas')
       return
     }
-    const { error: insertError } = await supabase.from('survey_answers').insert(rows)
-    if (insertError) {
-      setError(insertError.message)
-      return
+    const { data: existing } = await supabase
+      .from('survey_answers')
+      .select('assignment_question_id')
+      .eq('assignment_id', openAssignment.id)
+    const saved = new Set((existing || []).map((row) => row.assignment_question_id))
+    const missing = rows.filter((row) => !saved.has(row.assignment_question_id))
+    if (missing.length > 0) {
+      const { error: insertError } = await supabase.from('survey_answers').insert(missing)
+      if (insertError && !/duplicate/i.test(insertError.message)) {
+        setError(insertError.message)
+        return
+      }
     }
     const { error: closeError } = await supabase
       .from('survey_assignments')
       .update({ completed_at: new Date().toISOString() })
       .eq('id', openAssignment.id)
+      .is('completed_at', null)
     if (closeError) setError(closeError.message)
     else {
       setOpenAssignment(null)
