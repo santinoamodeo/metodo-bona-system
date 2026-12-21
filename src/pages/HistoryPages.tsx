@@ -1,10 +1,34 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
+import { dayLabel } from '../lib/days'
 import { supabase } from '../lib/supabase'
-import type { Profile } from '../lib/types'
+import type { Profile, Routine, RoutineDay } from '../lib/types'
 import { formatWhen, groupSets, loadWorkout, loadWorkouts, workoutTitle, type LoggedSet, type WorkoutSummary } from '../lib/workouts'
 import { ClientAccount, ClientFiles } from './OpsPages'
+
+type WellnessRow = {
+  id: string
+  sleep: number
+  stress: number
+  fatigue: number
+  soreness: number
+  created_at: string
+}
+
+type SurveyRow = {
+  id: string
+  completed_at: string | null
+  surveys: { title: string } | null
+}
+
+type PaymentRow = {
+  id: string
+  period_label: string
+  amount: number
+  paid_on: string | null
+  due_on: string | null
+}
 
 function WorkoutCard({ workout, showClient }: { workout: WorkoutSummary; showClient?: boolean }) {
   return (
@@ -64,21 +88,38 @@ export function ClientHistoryPage() {
 export function ClientDetailPage() {
   const { clientId } = useParams()
   const [client, setClient] = useState<Profile | null>(null)
+  const [routine, setRoutine] = useState<Routine | null>(null)
+  const [days, setDays] = useState<RoutineDay[]>([])
+  const [wellness, setWellness] = useState<WellnessRow[]>([])
+  const [surveys, setSurveys] = useState<SurveyRow[]>([])
+  const [payments, setPayments] = useState<PaymentRow[]>([])
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!supabase || !clientId) return
-    supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', clientId)
-      .eq('role', 'client')
-      .maybeSingle()
-      .then(({ data, error: loadError }) => {
-        if (loadError) setError(loadError.message)
-        else if (!data) setError('No se encontró el cliente')
-        else setClient(data as Profile)
-      })
+    const db = supabase
+    Promise.all([
+      db.from('profiles').select('*').eq('id', clientId).eq('role', 'client').maybeSingle(),
+      db.from('routines').select('*').eq('client_id', clientId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      db.from('wellness_checks').select('id, sleep, stress, fatigue, soreness, created_at').eq('client_id', clientId).order('created_at', { ascending: false }).limit(8),
+      db.from('survey_assignments').select('id, completed_at, surveys(title)').eq('client_id', clientId).order('assigned_at', { ascending: false }),
+      db.from('payments').select('id, period_label, amount, paid_on, due_on').eq('client_id', clientId).order('created_at', { ascending: false }).limit(6),
+    ]).then(async ([profileResult, routineResult, wellnessResult, surveyResult, paymentResult]) => {
+      if (profileResult.error) setError(profileResult.error.message)
+      else if (!profileResult.data) setError('No se encontró el cliente')
+      else setClient(profileResult.data as Profile)
+      const nextRoutine = (routineResult.data as Routine | null) ?? null
+      setRoutine(nextRoutine)
+      if (nextRoutine) {
+        const { data: dayData } = await db.from('routine_days').select('*').eq('routine_id', nextRoutine.id).order('day_number')
+        setDays((dayData || []) as RoutineDay[])
+      } else {
+        setDays([])
+      }
+      setWellness((wellnessResult.data || []) as WellnessRow[])
+      setSurveys((surveyResult.error ? [] : surveyResult.data || []) as unknown as SurveyRow[])
+      setPayments((paymentResult.data || []) as PaymentRow[])
+    })
   }, [clientId])
 
   return (
@@ -86,10 +127,62 @@ export function ClientDetailPage() {
       <Link className="back" to="/clientes">← Clientes</Link>
       <p className="page-kicker">Alumno</p>
       <h1 className="page-title">{client?.display_name || 'Cliente'}</h1>
-      {client && <p className="page-lead">@{client.username}</p>}
+      {client && <p className="page-lead">@{client.username}{client.active === false ? ' · pausado' : ''}</p>}
       {error && <p className="error notice">{error}</p>}
       {client && <ClientAccount client={client} onSaved={setClient} />}
+      <section className="card">
+        <h2>Rutina actual</h2>
+        {!routine && <p className="empty">Todavía no tiene una rutina por días.</p>}
+        {routine && <p className="muted">{routine.name}</p>}
+        {days.map((day) => (
+          <div className="person-card" key={day.id}>
+            <span>
+              <strong>{dayLabel(day)}</strong>
+            </span>
+          </div>
+        ))}
+        <Link className="btn secondary" to="/plan">Editar rutina</Link>
+      </section>
       {clientId && <ClientFiles clientId={clientId} canUpload />}
+      <section className="card">
+        <h2>Wellness</h2>
+        <p className="muted">1 es mejor y 7 es peor.</p>
+        {wellness.length === 0 && <p className="empty">Todavía no hay registros de Wellness.</p>}
+        {wellness.map((row) => (
+          <div className="person-card" key={row.id}>
+            <span>
+              <strong>{formatWhen(row.created_at)}</strong>
+              <span className="muted">Sueño {row.sleep} · Estrés {row.stress} · Fatiga {row.fatigue} · Dolor {row.soreness}</span>
+            </span>
+          </div>
+        ))}
+      </section>
+      <section className="card">
+        <h2>Encuestas</h2>
+        {surveys.length === 0 && <p className="empty">No tiene encuestas asignadas.</p>}
+        {surveys.map((row) => (
+          <div className="person-card" key={row.id}>
+            <span>
+              <strong>{row.surveys?.title || 'Encuesta'}</strong>
+              <span className="muted">{row.completed_at ? 'Respondida' : 'Pendiente'}</span>
+            </span>
+          </div>
+        ))}
+        <Link className="btn secondary" to="/encuestas">Ver encuestas</Link>
+      </section>
+      <section className="card">
+        <h2>Cuotas</h2>
+        {payments.length === 0 && <p className="empty">No hay cuotas cargadas.</p>}
+        {payments.map((row) => (
+          <div className="person-card" key={row.id}>
+            <span>
+              <strong>{row.period_label}</strong>
+              <span className="muted">{row.paid_on ? `Pagó el ${row.paid_on}` : 'Pendiente'}{row.due_on ? ` · vence ${row.due_on}` : ''}</span>
+            </span>
+          </div>
+        ))}
+        <Link className="btn secondary" to="/pagos">Ver cuotas</Link>
+      </section>
       <h2 style={{ marginTop: 22 }}>Entrenamientos</h2>
       {clientId && <WorkoutList clientId={clientId} />}
     </section>

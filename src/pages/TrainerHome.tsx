@@ -7,24 +7,51 @@ import { WorkoutList } from './HistoryPages'
 
 export function TrainerHome() {
   const [clients, setClients] = useState<Profile[]>([])
-  const [routines, setRoutines] = useState<Routine[]>([])
   const [assignments, setAssignments] = useState<RoutineAssignment[]>([])
+  const [pendingPay, setPendingPay] = useState(0)
+  const [pendingSurveys, setPendingSurveys] = useState(0)
+  const [recentWorkouts, setRecentWorkouts] = useState(0)
+  const [activity, setActivity] = useState<{ id: string; text: string }[]>([])
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!supabase) return
+    const client = supabase
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
     Promise.all([
-      supabase.from('profiles').select('*').eq('role', 'client').order('display_name'),
-      supabase.from('routines').select('*').is('client_id', null).order('created_at', { ascending: false }),
-      supabase.from('routine_assignments').select('*'),
-    ]).then(([c, r, a]) => {
-      if (c.error || r.error || a.error) {
-        setError(c.error?.message || r.error?.message || a.error?.message || 'Error al cargar')
+      client.from('profiles').select('*').eq('role', 'client').order('display_name'),
+      client.from('routine_assignments').select('*'),
+      client.from('payments').select('id', { count: 'exact', head: true }).is('paid_on', null),
+      client.from('survey_assignments').select('id', { count: 'exact', head: true }).is('completed_at', null),
+      client.from('workout_logs').select('id', { count: 'exact', head: true }).not('completed_at', 'is', null).gte('performed_at', weekAgo),
+      client.from('workout_logs').select('id, performed_at, profiles(display_name)').not('completed_at', 'is', null).order('performed_at', { ascending: false }).limit(4),
+      client.from('wellness_checks').select('id, created_at, profiles(display_name)').order('created_at', { ascending: false }).limit(3),
+      client.from('survey_assignments').select('id, completed_at, profiles(display_name), surveys(title)').not('completed_at', 'is', null).order('completed_at', { ascending: false }).limit(3),
+    ]).then(([c, a, pay, surveys, recent, workouts, wellness, answered]) => {
+      if (c.error || a.error) {
+        setError(c.error?.message || a.error?.message || 'Error al cargar')
         return
       }
       setClients((c.data || []) as Profile[])
-      setRoutines((r.data || []) as Routine[])
       setAssignments((a.data || []) as RoutineAssignment[])
+      setPendingPay(pay.count || 0)
+      setPendingSurveys(surveys.error ? 0 : surveys.count || 0)
+      setRecentWorkouts(recent.count || 0)
+      const notes = [
+        ...((workouts.data || []) as unknown as { id: string; profiles: { display_name: string } | null }[]).map((row) => ({
+          id: `w-${row.id}`,
+          text: `${row.profiles?.display_name || 'Alumno'} completó un entrenamiento`,
+        })),
+        ...((wellness.data || []) as unknown as { id: string; profiles: { display_name: string } | null }[]).map((row) => ({
+          id: `v-${row.id}`,
+          text: `${row.profiles?.display_name || 'Alumno'} registró Wellness`,
+        })),
+        ...((answered.error ? [] : answered.data || []) as unknown as { id: string; profiles: { display_name: string } | null; surveys: { title: string } | null }[]).map((row) => ({
+          id: `s-${row.id}`,
+          text: `${row.profiles?.display_name || 'Alumno'} respondió ${row.surveys?.title || 'una encuesta'}`,
+        })),
+      ]
+      setActivity(notes.slice(0, 8))
     })
   }, [])
 
@@ -36,15 +63,23 @@ export function TrainerHome() {
         <Phrase />
         <p className="page-lead">Creá clientes, armá rutinas y asignalas. Ellos entran con el usuario y la contraseña que les pases.</p>
         {error && <p className="error notice">{error}</p>}
-        <div className="stats">
+        <div className="dash-grid">
           <Link className="stat" to="/clientes">
-            <strong>{clients.length}</strong>
-            <span>{clients.length === 1 ? 'cliente' : 'clientes'}</span>
+            <strong>{clients.filter((client) => client.active !== false).length}</strong>
+            <span>alumnos activos</span>
           </Link>
-          <Link className="stat" to="/rutinas">
-            <strong>{routines.length}</strong>
-            <span>{routines.length === 1 ? 'rutina' : 'rutinas'}</span>
+          <Link className="stat" to="/pagos">
+            <strong>{pendingPay}</strong>
+            <span>{pendingPay === 1 ? 'cuota pendiente' : 'cuotas pendientes'}</span>
           </Link>
+          <Link className="stat" to="/encuestas">
+            <strong>{pendingSurveys}</strong>
+            <span>{pendingSurveys === 1 ? 'encuesta pendiente' : 'encuestas pendientes'}</span>
+          </Link>
+          <div className="stat">
+            <strong>{recentWorkouts}</strong>
+            <span>{recentWorkouts === 1 ? 'entrenamiento en 7 días' : 'entrenamientos en 7 días'}</span>
+          </div>
         </div>
       </section>
       <section className="card" style={{ marginTop: 16 }}>
@@ -56,6 +91,13 @@ export function TrainerHome() {
         <Link className="btn secondary" to="/rutinas">Rutinas anteriores</Link>
       </section>
       <section>
+        <h2>Actividad reciente</h2>
+        {activity.length === 0 && <p className="empty">Todavía no hay actividad para mostrar.</p>}
+        {activity.map((item) => (
+          <div className="person-card" key={item.id}><span>{item.text}</span></div>
+        ))}
+      </section>
+      <section>
         <h2>Entrenamientos recientes</h2>
         <WorkoutList showClient />
       </section>
@@ -65,6 +107,9 @@ export function TrainerHome() {
 
 export function ClientsPage() {
   const [clients, setClients] = useState<Profile[]>([])
+  const [pendingPay, setPendingPay] = useState<Record<string, number>>({})
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<'todos' | 'activos' | 'pausados' | 'cuota'>('todos')
   const [displayName, setDisplayName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -76,9 +121,17 @@ export function ClientsPage() {
 
   async function refresh() {
     if (!supabase) return
-    const { data, error: loadError } = await supabase.from('profiles').select('*').eq('role', 'client').order('display_name')
+    const [{ data, error: loadError }, payments] = await Promise.all([
+      supabase.from('profiles').select('*').eq('role', 'client').order('display_name'),
+      supabase.from('payments').select('client_id').is('paid_on', null),
+    ])
     if (loadError) setError(loadError.message)
     else setClients((data || []) as Profile[])
+    const counts: Record<string, number> = {}
+    for (const row of payments.data || []) {
+      counts[row.client_id] = (counts[row.client_id] || 0) + 1
+    }
+    setPendingPay(counts)
   }
 
   useEffect(() => {
@@ -158,14 +211,47 @@ export function ClientsPage() {
       </section>
       <section>
         <h2>Listado</h2>
+        <label htmlFor="clientSearch">Buscar por nombre o usuario</label>
+        <input id="clientSearch" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nombre o usuario" />
+        <div className="chips">
+          {([
+            ['todos', 'Todos'],
+            ['activos', 'Activos'],
+            ['pausados', 'Pausados'],
+            ['cuota', 'Cuota pendiente'],
+          ] as const).map(([value, label]) => (
+            <button key={value} className={filter === value ? 'chip on' : 'chip'} type="button" onClick={() => setFilter(value)}>{label}</button>
+          ))}
+        </div>
         {message && <p className="ok notice">{message}</p>}
         {error && <p className="error notice">{error}</p>}
         {clients.length === 0 && <p className="empty">Todavía no hay clientes.</p>}
-        {clients.map((client) => (
+        {clients.length > 0 && clients.filter((client) => {
+          const text = `${client.display_name} ${client.username}`.toLowerCase()
+          const matches = text.includes(query.trim().toLowerCase())
+          if (filter === 'activos') return matches && client.active !== false
+          if (filter === 'pausados') return matches && client.active === false
+          if (filter === 'cuota') return matches && (pendingPay[client.id] || 0) > 0
+          return matches
+        }).length === 0 && <p className="empty">No hay clientes en este filtro.</p>}
+        {clients
+          .filter((client) => {
+            const text = `${client.display_name} ${client.username}`.toLowerCase()
+            const matches = text.includes(query.trim().toLowerCase())
+            if (filter === 'activos') return matches && client.active !== false
+            if (filter === 'pausados') return matches && client.active === false
+            if (filter === 'cuota') return matches && (pendingPay[client.id] || 0) > 0
+            return matches
+          })
+          .map((client) => (
           <Link key={client.id} className="person-card" to={`/clientes/${client.id}`}>
             <span>
               <strong>{client.display_name}</strong>
-              <span className="muted">@{client.username}</span>
+              <span className="muted">
+                @{client.username}
+                {client.active === false ? ' · pausado' : ' · activo'}
+                {(pendingPay[client.id] || 0) > 0 ? ' · cuota pendiente' : ' · cuota al día'}
+              </span>
             </span>
             <span className="go">Ver</span>
           </Link>

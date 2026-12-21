@@ -33,6 +33,7 @@ export type RoutineDay = {
   id: string
   routine_id: string
   day_number: number
+  title: string | null
 }
 
 export type DayExercise = {

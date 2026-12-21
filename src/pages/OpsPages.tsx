@@ -24,18 +24,44 @@ type Evaluation = {
   created_at: string
 }
 
+type Survey = {
+  id: string
+  title: string
+}
+
 type Question = {
   id: string
+  survey_id: string | null
   prompt: string
   kind: 'text' | 'scale'
   sort_order: number
   active: boolean
 }
 
+type Assignment = {
+  id: string
+  survey_id: string
+  client_id: string
+  completed_at: string | null
+  surveys?: { title: string } | null
+  profiles?: { display_name: string } | null
+}
+
+type AssignmentQuestion = {
+  id: string
+  assignment_id: string
+  question_id: string | null
+  prompt: string
+  kind: 'text' | 'scale'
+  sort_order: number
+}
+
 type Answer = {
   id: string
   client_id: string
-  question_id: string
+  question_id: string | null
+  assignment_id: string | null
+  prompt_text: string | null
   answer: string
   created_at: string
   profiles?: { display_name: string } | null
@@ -212,36 +238,73 @@ export function ReportsPage() {
 export function SurveysPage() {
   const { profile } = useAuth()
   const trainer = profile?.role === 'trainer'
+  const [clients, setClients] = useState<Profile[]>([])
+  const [surveys, setSurveys] = useState<Survey[]>([])
   const [questions, setQuestions] = useState<Question[]>([])
+  const [assignments, setAssignments] = useState<Assignment[]>([])
+  const [openAssignment, setOpenAssignment] = useState<Assignment | null>(null)
+  const [openQuestions, setOpenQuestions] = useState<AssignmentQuestion[]>([])
   const [answers, setAnswers] = useState<Answer[]>([])
+  const [title, setTitle] = useState('')
+  const [selectedSurvey, setSelectedSurvey] = useState('')
   const [prompt, setPrompt] = useState('')
   const [kind, setKind] = useState<'text' | 'scale'>('scale')
+  const [assignClient, setAssignClient] = useState('')
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   async function refresh() {
     if (!supabase) return
-    const [{ data: questionData, error: questionError }, { data: answerData, error: answerError }] = await Promise.all([
+    const surveyQuery = supabase.from('surveys').select('*').order('created_at', { ascending: false })
+    const assignmentQuery = trainer
+      ? supabase.from('survey_assignments').select('*, surveys(title), profiles(display_name)').order('assigned_at', { ascending: false })
+      : supabase.from('survey_assignments').select('*, surveys(title)').eq('client_id', profile?.id || '').order('assigned_at', { ascending: false })
+    const [{ data: surveyData, error: surveyError }, { data: questionData, error: questionError }, { data: assignmentData, error: assignmentError }, { data: answerData, error: answerError }] = await Promise.all([
+      surveyQuery,
       supabase.from('survey_questions').select('*').eq('active', true).order('sort_order'),
-      supabase.from('survey_answers').select('*, profiles(display_name), survey_questions(prompt)').order('created_at', { ascending: false }).limit(30),
+      assignmentQuery,
+      supabase.from('survey_answers').select('*, profiles(display_name), survey_questions(prompt)').order('created_at', { ascending: false }).limit(40),
     ])
-    if (questionError || answerError) setError(questionError?.message || answerError?.message || 'No se pudieron cargar las encuestas')
+    if (surveyError || questionError || assignmentError || answerError) {
+      setError(surveyError?.message || questionError?.message || assignmentError?.message || answerError?.message || 'No se pudieron cargar las encuestas')
+    }
+    setSurveys((surveyData || []) as Survey[])
     setQuestions((questionData || []) as Question[])
+    setAssignments((assignmentData || []) as Assignment[])
     setAnswers((answerData || []) as Answer[])
+    if (trainer && supabase) {
+      const { data } = await supabase.from('profiles').select('*').eq('role', 'client').order('display_name')
+      setClients((data || []) as Profile[])
+    }
   }
 
   useEffect(() => {
     refresh()
-  }, [])
+  }, [profile, trainer])
+
+  async function createSurvey(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    const { data, error: insertError } = await supabase.from('surveys').insert({ title: title.trim() }).select('*').single()
+    if (insertError || !data) setError(insertError?.message || 'No se pudo crear la encuesta')
+    else {
+      setTitle('')
+      setSelectedSurvey(data.id)
+      setMessage('Encuesta creada. Ahora sumá las preguntas.')
+      await refresh()
+    }
+  }
 
   async function addQuestion(event: FormEvent) {
     event.preventDefault()
-    if (!supabase) return
+    if (!supabase || !selectedSurvey) return
+    const current = questions.filter((question) => question.survey_id === selectedSurvey)
     const { error: insertError } = await supabase.from('survey_questions').insert({
+      survey_id: selectedSurvey,
       prompt: prompt.trim(),
       kind,
-      sort_order: questions.length,
+      sort_order: current.length,
     })
     if (insertError) setError(insertError.message)
     else {
@@ -251,45 +314,162 @@ export function SurveysPage() {
     }
   }
 
+  async function assignSurvey(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase || !selectedSurvey) return
+    const { error: insertError } = await supabase.from('survey_assignments').insert({
+      survey_id: selectedSurvey,
+      client_id: assignClient,
+    })
+    if (insertError) setError(insertError.message.includes('duplicate') ? 'Esa encuesta ya está asignada a ese alumno' : insertError.message)
+    else {
+      setMessage('Encuesta asignada')
+      await refresh()
+    }
+  }
+
+  async function openSurvey(assignment: Assignment) {
+    if (!supabase) return
+    setError(null)
+    setMessage(null)
+    setDrafts({})
+    const { data, error: loadError } = await supabase
+      .from('survey_assignment_questions')
+      .select('*')
+      .eq('assignment_id', assignment.id)
+      .order('sort_order')
+    if (loadError) {
+      setError(loadError.message)
+      return
+    }
+    setOpenAssignment(assignment)
+    setOpenQuestions((data || []) as AssignmentQuestion[])
+  }
+
   async function sendAnswers(event: FormEvent) {
     event.preventDefault()
-    if (!supabase || !profile) return
-    const rows = questions
-      .map((question) => ({ client_id: profile.id, question_id: question.id, answer: (drafts[question.id] || '').trim() }))
+    if (!supabase || !profile || !openAssignment) return
+    const rows = openQuestions
+      .map((question) => ({
+        client_id: profile.id,
+        question_id: question.question_id,
+        assignment_id: openAssignment.id,
+        assignment_question_id: question.id,
+        prompt_text: question.prompt,
+        answer: (drafts[question.id] || '').trim(),
+      }))
       .filter((row) => row.answer)
-    if (rows.length === 0) {
-      setError('Respondé al menos una pregunta')
+    if (rows.length !== openQuestions.length) {
+      setError('Respondé todas las preguntas')
       return
     }
     const { error: insertError } = await supabase.from('survey_answers').insert(rows)
-    if (insertError) setError(insertError.message)
+    if (insertError) {
+      setError(insertError.message)
+      return
+    }
+    const { error: closeError } = await supabase
+      .from('survey_assignments')
+      .update({ completed_at: new Date().toISOString() })
+      .eq('id', openAssignment.id)
+    if (closeError) setError(closeError.message)
     else {
+      setOpenAssignment(null)
+      setOpenQuestions([])
       setDrafts({})
       setMessage('Respuestas enviadas')
       await refresh()
     }
   }
 
+  const surveyQuestions = questions.filter((question) => question.survey_id === selectedSurvey)
+  const pending = assignments.filter((assignment) => !assignment.completed_at)
+
   return (
     <section>
-      <p className="page-kicker">Después de entrenar</p>
+      <p className="page-kicker">Seguimiento</p>
       <h1 className="page-title">Encuestas</h1>
-      <p className="page-lead">{trainer ? 'Armá las preguntas que el alumno responde.' : 'Contale al Profe cómo te fue.'}</p>
+      <p className="page-lead">{trainer ? 'Creá una encuesta, sumá preguntas y asignala a cada alumno.' : 'Respondé las encuestas que te asignó el Profe.'}</p>
       {trainer && (
-        <form className="card" style={{ marginTop: 16 }} onSubmit={addQuestion}>
-          <label htmlFor="surveyPrompt">Pregunta</label>
-          <input id="surveyPrompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} required />
-          <label htmlFor="surveyKind">Tipo</label>
-          <select id="surveyKind" value={kind} onChange={(e) => setKind(e.target.value as 'text' | 'scale')}>
-            <option value="scale">Escala del 1 al 7</option>
-            <option value="text">Texto</option>
-          </select>
-          <button className="btn" type="submit">Guardar pregunta</button>
-        </form>
+        <>
+          <form className="card" style={{ marginTop: 16 }} onSubmit={createSurvey}>
+            <label htmlFor="surveyTitle">Nueva encuesta</label>
+            <input id="surveyTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
+            <button className="btn" type="submit">Crear encuesta</button>
+          </form>
+          <section className="card">
+            <label htmlFor="surveyPick">Encuesta</label>
+            <select id="surveyPick" value={selectedSurvey} onChange={(e) => setSelectedSurvey(e.target.value)}>
+              <option value="">Elegí una encuesta</option>
+              {surveys.map((survey) => (
+                <option key={survey.id} value={survey.id}>{survey.title}</option>
+              ))}
+            </select>
+            {selectedSurvey && (
+              <>
+                <form onSubmit={addQuestion}>
+                  <label htmlFor="surveyPrompt">Pregunta</label>
+                  <input id="surveyPrompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} required />
+                  <label htmlFor="surveyKind">Tipo</label>
+                  <select id="surveyKind" value={kind} onChange={(e) => setKind(e.target.value as 'text' | 'scale')}>
+                    <option value="scale">Escala del 1 al 7</option>
+                    <option value="text">Texto</option>
+                  </select>
+                  <button className="btn" type="submit">Guardar pregunta</button>
+                </form>
+                {surveyQuestions.map((question) => (
+                  <div className="person-card" key={question.id}>
+                    <span>
+                      <strong>{question.prompt}</strong>
+                      <span className="muted">{question.kind === 'scale' ? 'Escala del 1 al 7' : 'Texto'}</span>
+                    </span>
+                  </div>
+                ))}
+                <form onSubmit={assignSurvey}>
+                  <label htmlFor="surveyClient">Asignar a</label>
+                  <select id="surveyClient" value={assignClient} onChange={(e) => setAssignClient(e.target.value)} required>
+                    <option value="">Elegí un alumno</option>
+                    {clients.map((client) => (
+                      <option key={client.id} value={client.id}>{client.display_name}</option>
+                    ))}
+                  </select>
+                  <button className="btn secondary" disabled={surveyQuestions.length === 0} type="submit">Asignar encuesta</button>
+                </form>
+              </>
+            )}
+          </section>
+          <section>
+            <h2>Asignadas</h2>
+            {assignments.length === 0 && <p className="empty">Todavía no hay encuestas asignadas.</p>}
+            {assignments.map((assignment) => (
+              <div className="person-card" key={assignment.id}>
+                <span>
+                  <strong>{assignment.profiles?.display_name || 'Alumno'}</strong>
+                  <span className="muted">{assignment.surveys?.title || 'Encuesta'} · {assignment.completed_at ? 'Respondida' : 'Pendiente'}</span>
+                </span>
+              </div>
+            ))}
+          </section>
+        </>
       )}
-      {!trainer && questions.length > 0 && (
+      {!trainer && !openAssignment && (
+        <section style={{ marginTop: 16 }}>
+          {pending.length === 0 && <p className="empty">No tenés encuestas pendientes.</p>}
+          {pending.map((assignment) => (
+            <button className="person-card" type="button" key={assignment.id} onClick={() => void openSurvey(assignment)}>
+              <span>
+                <strong>{assignment.surveys?.title || 'Encuesta'}</strong>
+                <span className="muted">Pendiente</span>
+              </span>
+              <span className="go">Responder</span>
+            </button>
+          ))}
+        </section>
+      )}
+      {!trainer && openAssignment && (
         <form onSubmit={sendAnswers}>
-          {questions.map((question) => (
+          <h2 style={{ marginTop: 16 }}>{openAssignment.surveys?.title || 'Encuesta'}</h2>
+          {openQuestions.map((question) => (
             <section className="card" key={question.id}>
               <h2>{question.prompt}</h2>
               {question.kind === 'scale' ? (
@@ -313,7 +493,6 @@ export function SurveysPage() {
           <button className="btn" type="submit">Enviar respuestas</button>
         </form>
       )}
-      {questions.length === 0 && <p className="empty">Todavía no hay preguntas.</p>}
       {message && <p className="ok notice">{message}</p>}
       {error && <p className="error notice">{error}</p>}
       {trainer && answers.length > 0 && (
@@ -323,7 +502,7 @@ export function SurveysPage() {
             <div className="person-card" key={answer.id}>
               <span>
                 <strong>{answer.profiles?.display_name || 'Cliente'}</strong>
-                <span className="muted">{answer.survey_questions?.prompt}: {answer.answer}</span>
+                <span className="muted">{answer.prompt_text || answer.survey_questions?.prompt || 'Pregunta'}: {answer.answer}</span>
               </span>
             </div>
           ))}
@@ -389,7 +568,7 @@ export function PaymentsPage() {
   return (
     <section>
       <p className="page-kicker">Cuotas</p>
-      <h1 className="page-title">Pagos</h1>
+      <h1 className="page-title">Cuotas</h1>
       {trainer && (
         <form className="card" style={{ marginTop: 16 }} onSubmit={save}>
           <label htmlFor="payClient">Cliente</label>

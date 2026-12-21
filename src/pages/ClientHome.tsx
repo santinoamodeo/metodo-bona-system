@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import type { Routine, RoutineAssignment, RoutineExercise } from '../lib/types'
+import { dayLabel } from '../lib/days'
+import type { Routine, RoutineAssignment, RoutineDay, RoutineExercise } from '../lib/types'
 import { Phrase } from '../components/Phrase'
 import { RestTimer } from '../components/RestTimer'
 import { ClientFiles, useOpenPayments } from './OpsPages'
@@ -14,7 +15,8 @@ const FELT_OPTIONS = ['Bien', 'Cansado', 'Con molestia']
 export function ClientHome() {
   const { profile } = useAuth()
   const [items, setItems] = useState<AssignmentView[]>([])
-  const [nextDay, setNextDay] = useState<{ id: string; day_number: number; routine: string } | null>(null)
+  const [nextDay, setNextDay] = useState<{ id: string; day_number: number; title: string | null; routine: string } | null>(null)
+  const [pendingSurveys, setPendingSurveys] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const pendingPayments = useOpenPayments(profile?.id)
 
@@ -49,10 +51,17 @@ export function ClientHome() {
           client.from('workout_logs').select('day_id').eq('client_id', profile.id).not('completed_at', 'is', null),
         ])
         const completed = new Set((done || []).map((row) => row.day_id).filter(Boolean))
-        const ordered = days || []
+        const ordered = (days || []) as RoutineDay[]
         const upcoming = ordered.find((day) => !completed.has(day.id)) || ordered[0]
-        if (upcoming) setNextDay({ id: upcoming.id, day_number: upcoming.day_number, routine: routine.name })
+        if (upcoming) setNextDay({ id: upcoming.id, day_number: upcoming.day_number, title: upcoming.title, routine: routine.name })
       })
+
+    client
+      .from('survey_assignments')
+      .select('id', { count: 'exact', head: true })
+      .eq('client_id', profile.id)
+      .is('completed_at', null)
+      .then(({ count }) => setPendingSurveys(count || 0))
   }, [profile])
 
   return (
@@ -62,12 +71,13 @@ export function ClientHome() {
       <Phrase />
       <p className="page-lead">Abrí la rutina y anotá cada serie con el pulgar.</p>
       {pendingPayments > 0 && <Link className="notice" to="/pagos">{pendingPayments === 1 ? 'Tenés 1 cuota pendiente' : `Tenés ${pendingPayments} cuotas pendientes`}</Link>}
+      {pendingSurveys > 0 && <Link className="notice" to="/encuestas">{pendingSurveys === 1 ? 'Tenés 1 encuesta pendiente' : `Tenés ${pendingSurveys} encuestas pendientes`}</Link>}
       {error && <p className="error notice">{error}</p>}
       {nextDay && (
         <Link className="routine-card" to={`/dia/${nextDay.id}`}>
           <span>
             <strong>{nextDay.routine}</strong>
-            <span className="muted">Día {nextDay.day_number} · próxima sesión</span>
+            <span className="muted">{dayLabel(nextDay)} · próxima sesión</span>
           </span>
           <span className="go">Empezar</span>
         </Link>

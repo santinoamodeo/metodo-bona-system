@@ -3,21 +3,46 @@
   --dark: #202021;
   --black: #000000;
   --white: #ffffff;
+  --bg: #000000;
+  --text: #ffffff;
+  --on-orange: #000000;
   --muted: #b7b7b8;
   --line: #343436;
   --surface: #141415;
   --raised: #1b1b1c;
   --ok: #9be7a5;
   --danger: #ffb4a2;
+  --topbar: rgba(0, 0, 0, 0.82);
+  --navbg: rgba(16, 16, 17, 0.94);
+  --hairline: rgba(255, 255, 255, 0.06);
+  --track: #2a2a2c;
+  --placeholder: #6f6f72;
   --nav-h: 72px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-  color: var(--white);
-  background: var(--black);
+  color: var(--text);
+  background: var(--bg);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="light"] {
+  --bg: #f6f3ef;
+  --text: #1c1c1d;
+  --muted: #5f5a55;
+  --line: #ddd4cb;
+  --surface: #ffffff;
+  --raised: #fffaf6;
+  --ok: #1f7a3a;
+  --danger: #a33b24;
+  --topbar: rgba(246, 243, 239, 0.92);
+  --navbg: rgba(255, 255, 255, 0.94);
+  --hairline: rgba(28, 28, 29, 0.08);
+  --track: #eadfd6;
+  --placeholder: #8a8178;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -30,7 +55,7 @@ html, body, #root {
 body {
   background:
     radial-gradient(120% 70% at 50% -10%, rgba(255, 108, 18, 0.18), transparent 55%),
-    var(--black);
+    var(--bg);
 }
 
 button, input, textarea, select { font: inherit; }
@@ -53,9 +78,9 @@ button, a, input, textarea, select {
   justify-content: space-between;
   gap: 12px;
   padding: calc(10px + var(--safe-top)) 16px 10px;
-  background: rgba(0, 0, 0, 0.82);
+  background: var(--topbar);
   backdrop-filter: blur(16px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--hairline);
   position: sticky;
   top: 0;
   z-index: 3;
@@ -65,7 +90,7 @@ button, a, input, textarea, select {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--white);
+  color: var(--text);
   text-decoration: none;
   font-weight: 750;
   letter-spacing: -0.02em;
@@ -79,12 +104,18 @@ button, a, input, textarea, select {
 }
 
 .who {
-  max-width: 42vw;
+  max-width: 28vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
   font-size: 0.86rem;
+}
+
+.login-theme {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
 }
 
 .main {
@@ -100,9 +131,9 @@ button, a, input, textarea, select {
   display: flex;
   justify-content: center;
   padding: 6px 6px calc(6px + var(--safe-bottom));
-  background: rgba(16, 16, 17, 0.94);
+  background: var(--navbg);
   backdrop-filter: blur(16px);
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--hairline);
   z-index: 3;
 }
 
@@ -166,7 +197,7 @@ button, a, input, textarea, select {
 
 .card {
   background: var(--surface);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hairline);
   border-radius: 22px;
   padding: 18px;
   margin-bottom: 12px;
@@ -193,8 +224,8 @@ input, textarea, select {
   width: 100%;
   min-height: 48px;
   border: 1px solid var(--line);
-  background: var(--black);
-  color: var(--white);
+  background: var(--bg);
+  color: var(--text);
   border-radius: 14px;
   padding: 12px 14px;
   font-size: 16px;
@@ -217,7 +248,7 @@ textarea { min-height: 92px; resize: vertical; }
   border-radius: 16px;
   padding: 12px 16px;
   background: var(--orange);
-  color: var(--black);
+  color: var(--on-orange);
   font-weight: 800;
   cursor: pointer;
   margin-top: 14px;
@@ -225,7 +256,7 @@ textarea { min-height: 92px; resize: vertical; }
 
 .btn.secondary {
   background: transparent;
-  color: var(--white);
+  color: var(--text);
   border: 1px solid var(--line);
 }
 
@@ -251,8 +282,8 @@ textarea { min-height: 92px; resize: vertical; }
 
 .login-card {
   width: min(420px, 100%);
-  background: rgba(20, 20, 21, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
   border-radius: 28px;
   padding: 28px 22px 24px;
 }
@@ -314,9 +345,9 @@ textarea { min-height: 92px; resize: vertical; }
   width: 100%;
   text-align: left;
   text-decoration: none;
-  color: var(--white);
+  color: var(--text);
   background: var(--raised);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--hairline);
   border-radius: 18px;
   padding: 16px;
   margin-top: 10px;
@@ -420,8 +451,8 @@ textarea { min-height: 92px; resize: vertical; }
 .chip {
   min-height: 44px;
   border: 1px solid var(--line);
-  background: var(--black);
-  color: var(--white);
+  background: var(--bg);
+  color: var(--text);
   border-radius: 999px;
   padding: 8px 14px;
   cursor: pointer;
@@ -429,13 +460,13 @@ textarea { min-height: 92px; resize: vertical; }
 
 input::placeholder,
 textarea::placeholder {
-  color: #6f6f72;
+  color: var(--placeholder);
 }
 
 .chip.on {
   background: var(--orange);
   border-color: var(--orange);
-  color: var(--black);
+  color: var(--on-orange);
   font-weight: 800;
 }
 
@@ -444,7 +475,7 @@ textarea::placeholder {
   bottom: calc(var(--nav-h) + var(--safe-bottom));
   margin: 16px -4px 0;
   padding: 10px 0 4px;
-  background: linear-gradient(transparent, var(--black) 28%);
+  background: linear-gradient(transparent, var(--bg) 28%);
 }
 
 .notice {
@@ -461,8 +492,8 @@ textarea::placeholder {
   min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--black);
-  color: var(--white);
+  background: var(--bg);
+  color: var(--text);
   font-weight: 750;
   cursor: pointer;
 }
@@ -470,7 +501,7 @@ textarea::placeholder {
 .score.on {
   background: var(--orange);
   border-color: var(--orange);
-  color: var(--black);
+  color: var(--on-orange);
 }
 
 .phrase {
@@ -491,7 +522,7 @@ textarea::placeholder {
   padding: 12px 14px;
   border-radius: 16px;
   background: var(--orange);
-  color: var(--black);
+  color: var(--on-orange);
 }
 
 .rest-timer strong {
@@ -501,8 +532,8 @@ textarea::placeholder {
 .rest-timer .btn {
   width: auto;
   margin: 0;
-  background: var(--black);
-  color: var(--white);
+  background: var(--bg);
+  color: var(--text);
 }
 
 .bars {
@@ -522,7 +553,7 @@ textarea::placeholder {
 .bar-track {
   height: 10px;
   border-radius: 999px;
-  background: #2a2a2c;
+  background: var(--track);
   overflow: hidden;
 }
 
@@ -537,7 +568,93 @@ button.person-card {
   cursor: pointer;
 }
 
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.theme-toggle {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+
 @media (min-width: 720px) {
   .main { padding-top: 28px; }
   .page-title { font-size: 2.2rem; }
+}
+
+@media (max-width: 520px) {
+  .who { display: none; }
+  .theme-toggle { padding: 0 10px; font-size: 0.82rem; }
+}
+
+@media (max-width: 959px) {
+  .app-shell.trainer .nav-extra {
+    display: none;
+  }
+}
+
+@media (min-width: 960px) {
+  .app-shell.trainer {
+    display: grid;
+    grid-template-columns: 230px 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .app-shell.trainer .topbar { grid-column: 1 / -1; }
+
+  .app-shell.trainer .nav {
+    grid-column: 1;
+    grid-row: 2;
+    position: sticky;
+    top: 65px;
+    height: calc(100dvh - 65px);
+    align-items: stretch;
+    border-top: 0;
+    border-right: 1px solid var(--hairline);
+    padding: 16px 10px;
+  }
+
+  .app-shell.trainer .nav-inner {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .app-shell.trainer .nav a,
+  .app-shell.trainer .nav button {
+    flex: 0 0 auto;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 12px;
+    min-height: 48px;
+    font-size: 0.92rem;
+  }
+
+  .app-shell:not(.trainer) .main {
+    width: min(720px, 100%);
+  }
+
+  .app-shell.trainer .main {
+    grid-column: 2;
+    grid-row: 2;
+    width: min(1080px, 100%);
+    margin: 0;
+    padding-bottom: 32px;
+  }
+
+  .dash-grid { grid-template-columns: repeat(4, 1fr); }
 }

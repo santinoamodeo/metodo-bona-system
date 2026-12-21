@@ -3,6 +3,7 @@ import { RestTimer } from '../components/RestTimer'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
+import { dayLabel } from '../lib/days'
 import type { DayExercise, EffortKind, ExerciseKind, LibraryExercise, Profile, Routine, RoutineDay } from '../lib/types'
 
 const KIND_LABEL: Record<ExerciseKind, string> = {
@@ -36,6 +37,8 @@ export function PlanPage() {
   const [routineName, setRoutineName] = useState('')
   const [routineClient, setRoutineClient] = useState('')
   const [dayNumber, setDayNumber] = useState('1')
+  const [newDayTitle, setNewDayTitle] = useState('')
+  const [dayTitle, setDayTitle] = useState('')
   const [pickedExercise, setPickedExercise] = useState('')
   const [targetSets, setTargetSets] = useState('3')
   const [targetReps, setTargetReps] = useState('10')
@@ -78,6 +81,7 @@ export function PlanPage() {
     setDayNumber(String(Math.min(21, lastDay + 1)))
     const activeDay = nextDays.some((day) => day.id === dayId) ? dayId : nextDays[0]?.id || ''
     setSelectedDay(activeDay)
+    setDayTitle(nextDays.find((day) => day.id === activeDay)?.title || '')
     if (!activeDay) {
       setDayExercises([])
       return
@@ -162,7 +166,7 @@ export function PlanPage() {
     setMessage(null)
     const { data, error: insertError } = await supabase
       .from('routine_days')
-      .insert({ routine_id: selectedRoutine, day_number: Number(dayNumber) })
+      .insert({ routine_id: selectedRoutine, day_number: Number(dayNumber), title: newDayTitle.trim() || null })
       .select('*')
       .single()
     setBusy(false)
@@ -170,8 +174,26 @@ export function PlanPage() {
       setError(insertError?.message.includes('duplicate') ? 'Ese día ya existe en la rutina' : insertError?.message || 'No se pudo crear el día')
       return
     }
-    setMessage(`Día ${data.day_number} creado`)
+    setNewDayTitle('')
+    setMessage(`${dayLabel(data as RoutineDay)} creado`)
     await refresh(selectedRoutine, data.id)
+  }
+
+  async function saveDayTitle(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase || !selectedDay) return
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    const title = dayTitle.trim() || null
+    const { error: updateError } = await supabase.from('routine_days').update({ title }).eq('id', selectedDay)
+    setBusy(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    setMessage(title ? 'Nombre del día guardado' : 'El día quedó sin nombre')
+    await refresh(selectedRoutine, selectedDay)
   }
 
   async function addDayExercise(event: FormEvent) {
@@ -273,6 +295,8 @@ export function PlanPage() {
           <form onSubmit={createDay}>
             <label htmlFor="dayNumber">Número de día</label>
             <input id="dayNumber" type="number" min={1} max={21} value={dayNumber} onChange={(e) => setDayNumber(e.target.value)} required />
+            <label htmlFor="newDayTitle">Nombre del día</label>
+            <input id="newDayTitle" value={newDayTitle} onChange={(e) => setNewDayTitle(e.target.value)} placeholder="Tren superior" maxLength={80} />
             <button className="btn secondary" disabled={busy} type="submit">Agregar día</button>
           </form>
         )}
@@ -284,13 +308,21 @@ export function PlanPage() {
               type="button"
               onClick={() => {
                 setSelectedDay(day.id)
+                setDayTitle(day.title || '')
                 refresh(selectedRoutine, day.id)
               }}
             >
-              Día {day.day_number}
+              {dayLabel(day)}
             </button>
           ))}
         </div>
+        {selectedDay && (
+          <form onSubmit={saveDayTitle}>
+            <label htmlFor="dayTitle">Nombre de este día</label>
+            <input id="dayTitle" value={dayTitle} onChange={(e) => setDayTitle(e.target.value)} placeholder="Tren inferior" maxLength={80} />
+            <button className="btn secondary" disabled={busy} type="submit">Guardar nombre</button>
+          </form>
+        )}
         {selectedDay && (
           <form onSubmit={addDayExercise}>
             <label htmlFor="pickedExercise">Ejercicio</label>
@@ -536,8 +568,8 @@ export function DaySessionPage() {
   return (
     <form className="workout-form" onSubmit={save}>
       <Link className="back" to="/">← Inicio</Link>
-      <p className="page-kicker">{routine?.name || 'Rutina'} · Día {day?.day_number}</p>
-      <h1 className="page-title">Sesión</h1>
+      <p className="page-kicker">{routine?.name || 'Rutina'} · {day ? dayLabel(day) : 'Día'}</p>
+      <h1 className="page-title">{day?.title || 'Sesión'}</h1>
       {restLeft !== null && <RestTimer seconds={restLeft} onDone={stopRest} />}
       {exercises.length === 0 && <p className="empty">Este día todavía no tiene ejercicios.</p>}
       {exercises.map((exercise) => {

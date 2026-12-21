@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
+import { brandLogo, ThemeToggle } from '../components/ThemeToggle'
 import { useAuth } from '../lib/auth'
+import type { Theme } from '../lib/theme'
 
-export function LoginPage() {
+export function LoginPage({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () => void }) {
   const { signIn, configured } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -24,7 +26,10 @@ export function LoginPage() {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={onSubmit}>
-        <img src="/logo-negro.jpg" alt="Método Bona" />
+        <div className="login-theme">
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        </div>
+        <img src={brandLogo(theme)} alt="Método Bona" />
         <p className="page-kicker" style={{ textAlign: 'center' }}>Entrenamiento</p>
         <h1>Método Bona</h1>
         <p className="page-lead">Entrá con el usuario que te dio el Profe. La sesión queda abierta en este celular.</p>

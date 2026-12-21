@@ -4,14 +4,17 @@ import type { SetLog, WorkoutLog } from './types'
 export type WorkoutSummary = WorkoutLog & {
   profiles: { display_name: string; username: string } | null
   routine_assignments: { routines: { name: string } | null } | null
-  routine_days: { day_number: number; routines: { name: string } | null } | null
+  routine_days: { day_number: number; title: string | null; routines: { name: string } | null } | null
 }
 
 export function workoutTitle(workout: WorkoutSummary) {
   const assigned = workout.routine_assignments?.routines?.name
   if (assigned) return assigned
   const day = workout.routine_days
-  if (day?.routines?.name) return `${day.routines.name} · Día ${day.day_number}`
+  if (day?.routines?.name) {
+    const label = day.title ? `Día ${day.day_number} · ${day.title}` : `Día ${day.day_number}`
+    return `${day.routines.name} · ${label}`
+  }
   return 'Entrenamiento'
 }
 
@@ -34,7 +37,7 @@ export async function loadWorkouts(clientId?: string) {
   if (!supabase) return { data: [] as WorkoutSummary[], error: 'Falta configurar Supabase' }
   let query = supabase
     .from('workout_logs')
-    .select('*, profiles(display_name, username), routine_assignments(routines(name)), routine_days(day_number, routines(name))')
+    .select('*, profiles(display_name, username), routine_assignments(routines(name)), routine_days(day_number, title, routines(name))')
     .order('performed_at', { ascending: false })
   if (clientId) query = query.eq('client_id', clientId)
   const { data, error } = await query
@@ -47,7 +50,7 @@ export async function loadWorkout(id: string) {
   const [{ data: workout, error: workoutError }, { data: sets, error: setsError }] = await Promise.all([
     supabase
       .from('workout_logs')
-      .select('*, profiles(display_name, username), routine_assignments(routines(name)), routine_days(day_number, routines(name))')
+      .select('*, profiles(display_name, username), routine_assignments(routines(name)), routine_days(day_number, title, routines(name))')
       .eq('id', id)
       .maybeSingle(),
     supabase
