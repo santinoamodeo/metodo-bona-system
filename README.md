@@ -39,6 +39,10 @@ El esquema está en `supabase/migrations/`. La función `admin-clients` crea cli
 
 Nunca subas `.env.local` ni claves secretas.
 
+## Hosting
+
+La app se publica en Cloudflare Pages. El build es `npm run build` y la carpeta a subir es `dist`. El archivo `public/_redirects` hace que las rutas de la app abran bien.
+
 ## Instalar en el celular
 
 Abrí la app en Chrome (Android) o Safari (iPhone) y usá “Agregar a pantalla de inicio” / “Instalar aplicación”.

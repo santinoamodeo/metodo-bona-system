@@ -25,8 +25,9 @@ export function LoginPage() {
     <div className="login-page">
       <form className="login-card" onSubmit={onSubmit}>
         <img src="/logo-negro.jpg" alt="Método Bona" />
+        <p className="page-kicker" style={{ textAlign: 'center' }}>Entrenamiento</p>
         <h1>Método Bona</h1>
-        <p className="muted">Entrá con el usuario que te dio el Profe Bona. La sesión queda abierta en este celular.</p>
+        <p className="page-lead">Entrá con el usuario que te dio el Profe. La sesión queda abierta en este celular.</p>
         {!configured && (
           <p className="error">
             Falta configurar Supabase. Copiá <code>.env.example</code> a <code>.env.local</code> y completá la URL y la clave pública.
@@ -36,6 +37,7 @@ export function LoginPage() {
         <input
           id="username"
           autoComplete="username"
+          autoCapitalize="none"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           required
@@ -49,7 +51,7 @@ export function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           required
         />
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error notice">{error}</p>}
         <button className="btn" disabled={busy || !configured} type="submit">
           {busy ? 'Entrando…' : 'Entrar'}
         </button>

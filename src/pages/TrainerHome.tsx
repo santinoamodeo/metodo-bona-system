@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import type { Profile, Routine, RoutineAssignment } from '../lib/types'
+import { WorkoutList } from './HistoryPages'
 
 export function TrainerHome() {
   const [clients, setClients] = useState<Profile[]>([])
@@ -28,20 +29,30 @@ export function TrainerHome() {
 
   return (
     <>
-      <section className="card">
-        <h1>Panel del Profe</h1>
-        <p className="muted">Creá clientes, armá rutinas y asignalas. Los clientes entran con el usuario y la contraseña que les pases.</p>
-        {error && <p className="error">{error}</p>}
+      <section>
+        <p className="page-kicker">Profe Bona</p>
+        <h1 className="page-title">Panel</h1>
+        <p className="page-lead">Creá clientes, armá rutinas y asignalas. Ellos entran con el usuario y la contraseña que les pases.</p>
+        {error && <p className="error notice">{error}</p>}
+        <div className="stats">
+          <Link className="stat" to="/clientes">
+            <strong>{clients.length}</strong>
+            <span>{clients.length === 1 ? 'cliente' : 'clientes'}</span>
+          </Link>
+          <Link className="stat" to="/rutinas">
+            <strong>{routines.length}</strong>
+            <span>{routines.length === 1 ? 'rutina' : 'rutinas'}</span>
+          </Link>
+        </div>
       </section>
-      <section className="card">
-        <h2>Clientes</h2>
-        <p className="muted">{clients.length} cliente{clients.length === 1 ? '' : 's'}</p>
-        <Link className="btn" to="/clientes">Administrar clientes</Link>
-      </section>
-      <section className="card">
-        <h2>Rutinas</h2>
-        <p className="muted">{routines.length} rutina{routines.length === 1 ? '' : 's'} · {assignments.length} {assignments.length === 1 ? 'asignación' : 'asignaciones'}</p>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h2>Asignaciones</h2>
+        <p className="muted">{assignments.length} {assignments.length === 1 ? 'rutina asignada' : 'rutinas asignadas'}</p>
         <Link className="btn" to="/rutinas">Armar y asignar</Link>
+      </section>
+      <section>
+        <h2>Entrenamientos recientes</h2>
+        <WorkoutList showClient />
       </section>
     </>
   )
@@ -111,13 +122,15 @@ export function ClientsPage() {
 
   return (
     <>
-      <section className="card">
-        <h1>Clientes</h1>
+      <p className="page-kicker">Cuentas</p>
+      <h1 className="page-title">Clientes</h1>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h2>Nuevo cliente</h2>
         <form onSubmit={createClient}>
           <label htmlFor="displayName">Nombre</label>
           <input id="displayName" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
           <label htmlFor="newUsername">Usuario</label>
-          <input id="newUsername" value={username} onChange={(e) => setUsername(e.target.value)} required minLength={3} />
+          <input id="newUsername" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required minLength={3} />
           <label htmlFor="newPassword">Contraseña inicial</label>
           <input id="newPassword" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
           <button className="btn" disabled={busy} type="submit">Crear cliente</button>
@@ -138,17 +151,20 @@ export function ClientsPage() {
           <button className="btn" disabled={busy || clients.length === 0} type="submit">Guardar contraseña</button>
         </form>
       </section>
-      <section className="card">
+      <section>
         <h2>Listado</h2>
-        {clients.length === 0 && <p className="muted">Todavía no hay clientes.</p>}
+        {message && <p className="ok notice">{message}</p>}
+        {error && <p className="error notice">{error}</p>}
+        {clients.length === 0 && <p className="empty">Todavía no hay clientes.</p>}
         {clients.map((client) => (
-          <div key={client.id} className="list-btn" style={{ cursor: 'default' }}>
-            <strong>{client.display_name}</strong>
-            <div className="muted">@{client.username}</div>
-          </div>
+          <Link key={client.id} className="person-card" to={`/clientes/${client.id}`}>
+            <span>
+              <strong>{client.display_name}</strong>
+              <span className="muted">@{client.username}</span>
+            </span>
+            <span className="go">Ver</span>
+          </Link>
         ))}
-        {message && <p className="ok">{message}</p>}
-        {error && <p className="error">{error}</p>}
       </section>
     </>
   )
@@ -246,8 +262,10 @@ export function RoutinesPage() {
 
   return (
     <>
-      <section className="card">
-        <h1>Rutinas</h1>
+      <p className="page-kicker">Plan</p>
+      <h1 className="page-title">Rutinas</h1>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h2>Nueva rutina</h2>
         <form onSubmit={createRoutine}>
           <label htmlFor="routineName">Nombre</label>
           <input id="routineName" value={name} onChange={(e) => setName(e.target.value)} required />
@@ -322,13 +340,16 @@ export function RoutinesPage() {
           </select>
           <button className="btn" disabled={busy || routines.length === 0 || clients.length === 0} type="submit">Asignar</button>
         </form>
-        {message && <p className="ok">{message}</p>}
-        {error && <p className="error">{error}</p>}
+        {message && <p className="ok notice">{message}</p>}
+        {error && <p className="error notice">{error}</p>}
       </section>
-      <section className="card">
+      <section>
         <h2>Guardadas</h2>
+        {routines.length === 0 && <p className="empty">Todavía no hay rutinas.</p>}
         {routines.map((routine) => (
-          <div key={routine.id} className="list-btn" style={{ cursor: 'default' }}>{routine.name}</div>
+          <div key={routine.id} className="routine-card">
+            <strong>{routine.name}</strong>
+          </div>
         ))}
       </section>
     </>

@@ -1,9 +1,16 @@
+import { useAuth } from '../lib/auth'
+
 export function SurveysPlaceholder() {
+  const { profile } = useAuth()
+  const trainer = profile?.role === 'trainer'
   return (
-    <section className="card">
-      <h1>Encuestas</h1>
-      <p className="muted">
-        Las encuestas van a estar acá. En esta primera versión el Profe todavía no arma preguntas y el cliente no responde formularios.
+    <section>
+      <p className="page-kicker">Pronto</p>
+      <h1 className="page-title">Encuestas</h1>
+      <p className="page-lead">
+        {trainer
+          ? 'Acá vas a poder armar las preguntas para tus clientes. En esta versión todavía no se cargan.'
+          : 'Acá van a estar las preguntas del Profe. Por ahora seguí cargando tus series en la rutina.'}
       </p>
     </section>
   )
