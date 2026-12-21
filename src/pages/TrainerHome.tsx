@@ -9,6 +9,7 @@ export function TrainerHome() {
   const [clients, setClients] = useState<Profile[]>([])
   const [assignments, setAssignments] = useState<RoutineAssignment[]>([])
   const [pendingPay, setPendingPay] = useState(0)
+  const [dueSoon, setDueSoon] = useState(0)
   const [pendingSurveys, setPendingSurveys] = useState(0)
   const [recentWorkouts, setRecentWorkouts] = useState(0)
   const [activity, setActivity] = useState<{ id: string; text: string }[]>([])
@@ -22,12 +23,15 @@ export function TrainerHome() {
       client.from('profiles').select('*').eq('role', 'client').order('display_name'),
       client.from('routine_assignments').select('*'),
       client.from('payments').select('id', { count: 'exact', head: true }).is('paid_on', null),
+      client.from('payments').select('due_on').is('paid_on', null).not('due_on', 'is', null),
       client.from('survey_assignments').select('id', { count: 'exact', head: true }).is('completed_at', null),
       client.from('workout_logs').select('id', { count: 'exact', head: true }).not('completed_at', 'is', null).gte('performed_at', weekAgo),
       client.from('workout_logs').select('id, performed_at, profiles(display_name)').not('completed_at', 'is', null).order('performed_at', { ascending: false }).limit(8),
       client.from('wellness_checks').select('id, created_at, profiles(display_name)').order('created_at', { ascending: false }).limit(8),
       client.from('survey_assignments').select('id, completed_at, profiles(display_name), surveys(title)').not('completed_at', 'is', null).order('completed_at', { ascending: false }).limit(8),
-    ]).then(([c, a, pay, surveys, recent, workouts, wellness, answered]) => {
+      client.from('routines').select('id, name, created_at, profiles!routines_client_id_fkey(display_name)').not('client_id', 'is', null).order('created_at', { ascending: false }).limit(8),
+      client.from('payments').select('id, paid_on, period_label, profiles(display_name)').not('paid_on', 'is', null).order('paid_on', { ascending: false }).limit(8),
+    ]).then(([c, a, pay, dueRows, surveys, recent, workouts, wellness, answered, routines, paid]) => {
       if (c.error || a.error) {
         setError(c.error?.message || a.error?.message || 'Error al cargar')
         return
@@ -35,6 +39,11 @@ export function TrainerHome() {
       setClients((c.data || []) as Profile[])
       setAssignments((a.data || []) as RoutineAssignment[])
       setPendingPay(pay.count || 0)
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' })
+      const limit = new Date(`${today}T00:00:00-03:00`)
+      limit.setDate(limit.getDate() + 7)
+      const until = limit.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' })
+      setDueSoon(((dueRows.data || []) as { due_on: string }[]).filter((row) => row.due_on >= today && row.due_on <= until).length)
       setPendingSurveys(surveys.error ? 0 : surveys.count || 0)
       setRecentWorkouts(recent.count || 0)
       const notes = [
@@ -52,6 +61,16 @@ export function TrainerHome() {
           id: `s-${row.id}`,
           at: row.completed_at,
           text: `${row.profiles?.display_name || 'Alumno'} respondió ${row.surveys?.title || 'una encuesta'}`,
+        })),
+        ...((routines.error ? [] : routines.data || []) as unknown as { id: string; name: string; created_at: string; profiles: { display_name: string } | null }[]).map((row) => ({
+          id: `r-${row.id}`,
+          at: row.created_at,
+          text: `Se actualizó la rutina de ${row.profiles?.display_name || 'un alumno'}: ${row.name}`,
+        })),
+        ...((paid.error ? [] : paid.data || []) as unknown as { id: string; paid_on: string; period_label: string; profiles: { display_name: string } | null }[]).map((row) => ({
+          id: `p-${row.id}`,
+          at: `${row.paid_on}T12:00:00`,
+          text: `${row.profiles?.display_name || 'Alumno'} pagó ${row.period_label}`,
         })),
       ].sort((a, b) => b.at.localeCompare(a.at))
       setActivity(notes.slice(0, 8))
@@ -75,6 +94,10 @@ export function TrainerHome() {
             <strong>{pendingPay}</strong>
             <span>{pendingPay === 1 ? 'cuota pendiente' : 'cuotas pendientes'}</span>
           </Link>
+          <Link className="stat" to="/pagos">
+            <strong>{dueSoon}</strong>
+            <span>{dueSoon === 1 ? 'vence en 7 días' : 'vencen en 7 días'}</span>
+          </Link>
           <Link className="stat" to="/encuestas">
             <strong>{pendingSurveys}</strong>
             <span>{pendingSurveys === 1 ? 'encuesta pendiente' : 'encuestas pendientes'}</span>
@@ -88,10 +111,12 @@ export function TrainerHome() {
       <section className="card" style={{ marginTop: 16 }}>
         <h2>Asignaciones</h2>
         <p className="muted">{assignments.length} {assignments.length === 1 ? 'rutina asignada' : 'rutinas asignadas'}</p>
-        <Link className="btn" to="/plan">Armar rutina por días</Link>
-        <Link className="btn secondary" to="/reportes">Reportes</Link>
-        <Link className="btn secondary" to="/pagos">Cuotas</Link>
-        <Link className="btn secondary" to="/rutinas">Rutinas anteriores</Link>
+        <div className="action-row">
+          <Link className="btn" to="/plan">Armar rutina por días</Link>
+          <Link className="btn secondary" to="/reportes">Reportes</Link>
+          <Link className="btn secondary" to="/pagos">Cuotas</Link>
+          <Link className="btn secondary" to="/rutinas">Rutinas anteriores</Link>
+        </div>
       </section>
       <section>
         <h2>Actividad reciente</h2>

@@ -5,7 +5,7 @@ import { dayLabel } from '../lib/days'
 import { supabase } from '../lib/supabase'
 import type { Profile, Routine, RoutineDay } from '../lib/types'
 import { formatWhen, groupSets, loadWorkout, loadWorkouts, workoutTitle, type LoggedSet, type WorkoutSummary } from '../lib/workouts'
-import { ClientAccount, ClientFiles } from './OpsPages'
+import { ClientAccount, ClientFiles, ClientProgress } from './OpsPages'
 
 type WellnessRow = {
   id: string
@@ -89,6 +89,7 @@ export function ClientDetailPage() {
   const { clientId } = useParams()
   const [client, setClient] = useState<Profile | null>(null)
   const [routine, setRoutine] = useState<Routine | null>(null)
+  const [previousRoutines, setPreviousRoutines] = useState<Routine[]>([])
   const [days, setDays] = useState<RoutineDay[]>([])
   const [wellness, setWellness] = useState<WellnessRow[]>([])
   const [surveys, setSurveys] = useState<SurveyRow[]>([])
@@ -100,7 +101,7 @@ export function ClientDetailPage() {
     const db = supabase
     Promise.all([
       db.from('profiles').select('*').eq('id', clientId).eq('role', 'client').maybeSingle(),
-      db.from('routines').select('*').eq('client_id', clientId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      db.from('routines').select('*').eq('client_id', clientId).order('created_at', { ascending: false }),
       db.from('wellness_checks').select('id, sleep, stress, fatigue, soreness, created_at').eq('client_id', clientId).order('created_at', { ascending: false }).limit(8),
       db.from('survey_assignments').select('id, completed_at, surveys(title)').eq('client_id', clientId).order('assigned_at', { ascending: false }),
       db.from('payments').select('id, period_label, amount, paid_on, due_on').eq('client_id', clientId).order('created_at', { ascending: false }).limit(6),
@@ -108,8 +109,10 @@ export function ClientDetailPage() {
       if (profileResult.error) setError(profileResult.error.message)
       else if (!profileResult.data) setError('No se encontró el cliente')
       else setClient(profileResult.data as Profile)
-      const nextRoutine = (routineResult.data as Routine | null) ?? null
+      const routines = (routineResult.data || []) as Routine[]
+      const nextRoutine = routines[0] ?? null
       setRoutine(nextRoutine)
+      setPreviousRoutines(routines.slice(1))
       if (nextRoutine) {
         const { data: dayData } = await db.from('routine_days').select('*').eq('routine_id', nextRoutine.id).order('day_number')
         setDays((dayData || []) as RoutineDay[])
@@ -143,6 +146,20 @@ export function ClientDetailPage() {
         ))}
         <Link className="btn secondary" to="/plan">Editar rutina</Link>
       </section>
+      {previousRoutines.length > 0 && (
+        <section className="card">
+          <h2>Rutinas anteriores</h2>
+          {previousRoutines.map((item) => (
+            <div className="person-card" key={item.id}>
+              <span>
+                <strong>{item.name}</strong>
+                <span className="muted">Quedó reemplazada por la rutina actual</span>
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+      {clientId && <ClientProgress clientId={clientId} />}
       {clientId && <ClientFiles clientId={clientId} canUpload />}
       <section className="card">
         <h2>Wellness</h2>

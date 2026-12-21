@@ -8,8 +8,8 @@
   --on-orange: #000000;
   --muted: #b7b7b8;
   --line: #343436;
-  --surface: #141415;
-  --raised: #1b1b1c;
+  --surface: #202021;
+  --raised: #2a2a2b;
   --ok: #9be7a5;
   --danger: #ffb4a2;
   --topbar: rgba(0, 0, 0, 0.82);
@@ -479,7 +479,72 @@ textarea::placeholder {
 }
 
 .notice {
+  display: block;
   margin-top: 12px;
+}
+
+.notice-stack {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.notice-pill {
+  display: block;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 108, 18, 0.14);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.action-row,
+.link-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.action-row .btn,
+.link-row .btn {
+  margin-top: 0;
+}
+
+.session-card {
+  border-color: rgba(255, 108, 18, 0.45);
+  background: linear-gradient(180deg, rgba(255, 108, 18, 0.16), var(--raised));
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.check-row input {
+  width: 22px;
+  min-height: 22px;
+}
+
+.offline-banner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 108, 18, 0.16);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.brand-mark {
+  width: 8px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--orange);
 }
 
 .score-row {
@@ -656,5 +721,7 @@ button.person-card {
     padding-bottom: 32px;
   }
 
-  .dash-grid { grid-template-columns: repeat(4, 1fr); }
+  .dash-grid { grid-template-columns: repeat(5, 1fr); }
+
+  .action-row { grid-template-columns: repeat(4, 1fr); }
 }
