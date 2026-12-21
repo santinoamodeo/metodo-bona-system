@@ -3,9 +3,10 @@ import { AuthProvider, useAuth } from './lib/auth'
 import { ClientHome, WorkoutPage } from './pages/ClientHome'
 import { LoginPage } from './pages/LoginPage'
 import { SurveysPlaceholder } from './pages/SurveysPlaceholder'
+import { ClientDetailPage, ClientHistoryPage, WorkoutDetailPage } from './pages/HistoryPages'
 import { ClientsPage, RoutinesPage, TrainerHome } from './pages/TrainerHome'
 
-function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'exit' }) {
+function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'history' | 'exit' }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
   if (name === 'home') {
     return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" /></svg>
@@ -18,6 +19,9 @@ function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'exit
   }
   if (name === 'survey') {
     return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M5 5h14v11H8l-3 3z" /></svg>
+  }
+  if (name === 'history') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M4 12a8 8 0 1 0 2.3-5.6" /><path {...common} d="M4 5v4h4" /><path {...common} d="M12 8v5l3 2" /></svg>
   }
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path {...common} d="M10 5H6v14h4" /><path {...common} d="M14 12H8" /><path {...common} d="m16 8 4 4-4 4" /></svg>
 }
@@ -52,8 +56,11 @@ function Shell() {
         <Routes>
           <Route path="/" element={isTrainer ? <TrainerHome /> : <ClientHome />} />
           {isTrainer && <Route path="/clientes" element={<ClientsPage />} />}
+          {isTrainer && <Route path="/clientes/:clientId" element={<ClientDetailPage />} />}
           {isTrainer && <Route path="/rutinas" element={<RoutinesPage />} />}
           {!isTrainer && <Route path="/rutina/:assignmentId" element={<WorkoutPage />} />}
+          {!isTrainer && <Route path="/historial" element={<ClientHistoryPage />} />}
+          <Route path="/historial/:workoutId" element={<WorkoutDetailPage />} />
           <Route path="/encuestas" element={<SurveysPlaceholder />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -62,8 +69,9 @@ function Shell() {
         <div className="nav-inner">
           <NavLink to="/" end><Icon name="home" />Inicio</NavLink>
           {isTrainer && <NavLink to="/clientes"><Icon name="people" />Clientes</NavLink>}
-          {isTrainer && <NavLink to="/rutinas"><Icon name="routine" />Rutinas</NavLink>}
-          <NavLink to="/encuestas"><Icon name="survey" />Encuestas</NavLink>
+        {isTrainer && <NavLink to="/rutinas"><Icon name="routine" />Rutinas</NavLink>}
+        {!isTrainer && <NavLink to="/historial"><Icon name="history" />Historial</NavLink>}
+        <NavLink to="/encuestas"><Icon name="survey" />Encuestas</NavLink>
           <button
             type="button"
             onClick={() => {

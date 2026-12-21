@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import type { Profile, Routine, RoutineAssignment } from '../lib/types'
+import { WorkoutList } from './HistoryPages'
 
 export function TrainerHome() {
   const [clients, setClients] = useState<Profile[]>([])
@@ -48,6 +49,10 @@ export function TrainerHome() {
         <h2>Asignaciones</h2>
         <p className="muted">{assignments.length} {assignments.length === 1 ? 'rutina asignada' : 'rutinas asignadas'}</p>
         <Link className="btn" to="/rutinas">Armar y asignar</Link>
+      </section>
+      <section>
+        <h2>Entrenamientos recientes</h2>
+        <WorkoutList showClient />
       </section>
     </>
   )
@@ -152,12 +157,13 @@ export function ClientsPage() {
         {error && <p className="error notice">{error}</p>}
         {clients.length === 0 && <p className="empty">Todavía no hay clientes.</p>}
         {clients.map((client) => (
-          <div key={client.id} className="person-card">
+          <Link key={client.id} className="person-card" to={`/clientes/${client.id}`}>
             <span>
               <strong>{client.display_name}</strong>
               <span className="muted">@{client.username}</span>
             </span>
-          </div>
+            <span className="go">Ver</span>
+          </Link>
         ))}
       </section>
     </>

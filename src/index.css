@@ -328,7 +328,8 @@ textarea { min-height: 92px; resize: vertical; }
   font-size: 1.05rem;
 }
 
-.routine-card .go {
+.routine-card .go,
+.person-card .go {
   color: var(--orange);
   font-weight: 800;
   font-size: 0.86rem;
@@ -403,6 +404,11 @@ textarea { min-height: 92px; resize: vertical; }
 }
 
 .set-note { margin-top: 8px; }
+
+.set-readout {
+  margin: 0;
+  font-weight: 700;
+}
 
 .chips {
   display: flex;

@@ -42,6 +42,7 @@ export function ClientHome() {
           <span className="go">Abrir</span>
         </Link>
       ))}
+      <Link className="btn secondary" to="/historial">Ver historial</Link>
     </section>
   )
 }
