@@ -164,7 +164,7 @@ export function ReportsPage() {
     setBusy(false)
   }
 
-  const days = new Set(workouts.map((workout) => workout.performed_at.slice(0, 10))).size
+  const days = new Set(workouts.map((workout) => new Date(workout.performed_at).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' }))).size
 
   return (
     <section>
