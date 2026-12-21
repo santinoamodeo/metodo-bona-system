@@ -1,4 +1,5 @@
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { OfflineBanner } from './components/OfflineBanner'
 import { brandLogo, ThemeToggle, useTheme } from './components/ThemeToggle'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ClientHome, WorkoutPage } from './pages/ClientHome'
@@ -79,6 +80,7 @@ function Shell() {
         </div>
       </header>
       <main className="main">
+        <OfflineBanner />
         {error && <p className="error">{error}</p>}
         <Routes>
           <Route path="/" element={isTrainer ? <TrainerHome /> : <ClientHome />} />

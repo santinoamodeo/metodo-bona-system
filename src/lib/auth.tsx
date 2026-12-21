@@ -15,11 +15,31 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+const PROFILE_KEY = 'metodo-bona-profile'
+
+function readCachedProfile(userId: string) {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY)
+    if (!raw) return null
+    const profile = JSON.parse(raw) as Profile
+    return profile.id === userId ? profile : null
+  } catch {
+    return null
+  }
+}
+
 async function loadProfile(userId: string): Promise<Profile | null> {
   if (!supabase) return null
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
-  if (error) throw error
-  return data as Profile | null
+  try {
+    const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
+    if (error) throw error
+    if (data) localStorage.setItem(PROFILE_KEY, JSON.stringify(data))
+    return data as Profile | null
+  } catch (err) {
+    const cached = readCachedProfile(userId)
+    if (cached) return cached
+    throw err
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -97,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async signOut() {
         if (!supabase) return
         await supabase.auth.signOut()
+        localStorage.removeItem(PROFILE_KEY)
         setProfile(null)
         setSession(null)
       },

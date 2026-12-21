@@ -27,6 +27,7 @@ type Evaluation = {
 type Survey = {
   id: string
   title: string
+  after_workout: boolean
 }
 
 type Question = {
@@ -104,6 +105,37 @@ function weekCounts(workouts: WorkoutSummary[]) {
     counts.set(label, (counts.get(label) || 0) + 1)
   }
   return [...counts.entries()].slice(0, 8).reverse().map(([label, value]) => ({ label, value }))
+}
+
+export function ClientProgress({ clientId }: { clientId: string }) {
+  const [workouts, setWorkouts] = useState<WorkoutSummary[]>([])
+  const [sets, setSets] = useState<LoggedSet[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    loadWorkouts(clientId).then(async (result) => {
+      if (result.error) {
+        setError(result.error)
+        return
+      }
+      const done = result.data.filter((workout) => workout.completed_at)
+      setWorkouts(done)
+      try {
+        setSets(await loadSets(done.map((workout) => workout.id)))
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'No se pudo cargar el progreso')
+      }
+    })
+  }, [clientId])
+
+  return (
+    <section className="card">
+      <h2>Progreso</h2>
+      {error && <p className="error notice">{error}</p>}
+      <p className="muted">{workouts.length} {workouts.length === 1 ? 'sesión' : 'sesiones'} · volumen {Math.round(volumeOf(sets))} kg</p>
+      {sets.length === 0 ? <p className="empty">Todavía no hay cargas para graficar.</p> : <Bars items={bestLoads(sets)} />}
+    </section>
+  )
 }
 
 export function ProgressPage() {
@@ -286,7 +318,7 @@ export function SurveysPage() {
   async function createSurvey(event: FormEvent) {
     event.preventDefault()
     if (!supabase) return
-    const { data, error: insertError } = await supabase.from('surveys').insert({ title: title.trim() }).select('*').single()
+    const { data, error: insertError } = await supabase.from('surveys').insert({ title: title.trim(), after_workout: false }).select('*').single()
     if (insertError || !data) setError(insertError?.message || 'No se pudo crear la encuesta')
     else {
       setTitle('')
@@ -416,6 +448,24 @@ export function SurveysPage() {
             </select>
             {selectedSurvey && (
               <>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(surveys.find((survey) => survey.id === selectedSurvey)?.after_workout)}
+                    onChange={(e) => {
+                      if (!supabase) return
+                      const checked = e.target.checked
+                      void supabase.from('surveys').update({ after_workout: checked }).eq('id', selectedSurvey).then(({ error: updateError }) => {
+                        if (updateError) setError(updateError.message)
+                        else {
+                          setMessage(checked ? 'Esta encuesta se pide al terminar cada entrenamiento.' : 'Esta encuesta ya no se pide al terminar el entrenamiento.')
+                          void refresh()
+                        }
+                      })
+                    }}
+                  />
+                  Pedir después de cada entrenamiento
+                </label>
                 <form onSubmit={addQuestion}>
                   <label htmlFor="surveyPrompt">Pregunta</label>
                   <input id="surveyPrompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} required />

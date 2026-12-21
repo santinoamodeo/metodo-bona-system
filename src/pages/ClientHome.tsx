@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { dayLabel } from '../lib/days'
+import { cacheGet, enqueue, isOffline, mergeCache, readDraft, readSessionCache, saveDraft, saveSessionCache } from '../lib/offline'
 import type { Routine, RoutineAssignment, RoutineDay, RoutineExercise } from '../lib/types'
 import { Phrase } from '../components/Phrase'
 import { RestTimer } from '../components/RestTimer'
@@ -23,6 +24,20 @@ export function ClientHome() {
   useEffect(() => {
     if (!supabase || !profile) return
     const client = supabase
+    const homeKey = `home:${profile.id}`
+    if (isOffline()) {
+      cacheGet<{ items: AssignmentView[]; nextDay: typeof nextDay; pendingSurveys: number }>(homeKey).then((cached) => {
+        if (!cached) {
+          setError('Sin conexión y todavía no hay una rutina guardada en este celular.')
+          return
+        }
+        setItems(cached.items)
+        setNextDay(cached.nextDay)
+        setPendingSurveys(cached.pendingSurveys)
+      })
+      return
+    }
+
     client
       .from('routine_assignments')
       .select('*, routines(*)')
@@ -30,7 +45,16 @@ export function ClientHome() {
       .order('assigned_at', { ascending: false })
       .then(({ data, error: loadError }) => {
         if (loadError) setError(loadError.message)
-        else setItems((data || []) as AssignmentView[])
+        else {
+          const nextItems = (data || []) as AssignmentView[]
+          setItems(nextItems)
+          void mergeCache(homeKey, { items: nextItems }, { items: nextItems, nextDay: null, pendingSurveys: 0 })
+        }
+      })
+      .then(undefined, () => {
+        cacheGet<{ items: AssignmentView[]; nextDay: typeof nextDay; pendingSurveys: number }>(homeKey).then((cached) => {
+          if (cached) setItems(cached.items)
+        })
       })
 
     client
@@ -53,15 +77,29 @@ export function ClientHome() {
         const completed = new Set((done || []).map((row) => row.day_id).filter(Boolean))
         const ordered = (days || []) as RoutineDay[]
         const upcoming = ordered.find((day) => !completed.has(day.id)) || ordered[0]
-        if (upcoming) setNextDay({ id: upcoming.id, day_number: upcoming.day_number, title: upcoming.title, routine: routine.name })
+        const next = upcoming
+          ? { id: upcoming.id, day_number: upcoming.day_number, title: upcoming.title, routine: routine.name }
+          : null
+        if (next) setNextDay(next)
+        const { count } = await client
+          .from('survey_assignments')
+          .select('id', { count: 'exact', head: true })
+          .eq('client_id', profile.id)
+          .is('completed_at', null)
+        setPendingSurveys(count || 0)
+        await mergeCache(homeKey, { nextDay: next, pendingSurveys: count || 0 }, { items: [], nextDay: next, pendingSurveys: count || 0 })
       })
-
-    client
-      .from('survey_assignments')
-      .select('id', { count: 'exact', head: true })
-      .eq('client_id', profile.id)
-      .is('completed_at', null)
-      .then(({ count }) => setPendingSurveys(count || 0))
+      .then(undefined, () => {
+        cacheGet<{ items: AssignmentView[]; nextDay: typeof nextDay; pendingSurveys: number }>(homeKey).then((cached) => {
+          if (!cached) {
+            setError('No se pudo cargar la rutina. Probá de nuevo cuando vuelva internet.')
+            return
+          }
+          setItems(cached.items)
+          setNextDay(cached.nextDay)
+          setPendingSurveys(cached.pendingSurveys)
+        })
+      })
   }, [profile])
 
   return (
@@ -70,11 +108,15 @@ export function ClientHome() {
       <h1 className="page-title">Hola, {profile?.display_name}</h1>
       <Phrase />
       <p className="page-lead">Abrí la rutina y anotá cada serie con el pulgar.</p>
-      {pendingPayments > 0 && <Link className="notice" to="/pagos">{pendingPayments === 1 ? 'Tenés 1 cuota pendiente' : `Tenés ${pendingPayments} cuotas pendientes`}</Link>}
-      {pendingSurveys > 0 && <Link className="notice" to="/encuestas">{pendingSurveys === 1 ? 'Tenés 1 encuesta pendiente' : `Tenés ${pendingSurveys} encuestas pendientes`}</Link>}
+      {(pendingPayments > 0 || pendingSurveys > 0) && (
+        <div className="notice-stack">
+          {pendingPayments > 0 && <Link className="notice-pill" to="/pagos">{pendingPayments === 1 ? 'Tenés 1 cuota pendiente' : `Tenés ${pendingPayments} cuotas pendientes`}</Link>}
+          {pendingSurveys > 0 && <Link className="notice-pill" to="/encuestas">{pendingSurveys === 1 ? 'Tenés 1 encuesta pendiente' : `Tenés ${pendingSurveys} encuestas pendientes`}</Link>}
+        </div>
+      )}
       {error && <p className="error notice">{error}</p>}
       {nextDay && (
-        <Link className="routine-card" to={`/dia/${nextDay.id}`}>
+        <Link className="routine-card session-card" to={`/dia/${nextDay.id}`}>
           <span>
             <strong>{nextDay.routine}</strong>
             <span className="muted">{dayLabel(nextDay)} · próxima sesión</span>
@@ -92,9 +134,10 @@ export function ClientHome() {
           <span className="go">Abrir</span>
         </Link>
       ))}
-      <Link className="btn secondary" to="/progreso">Ver progreso</Link>
-      <Link className="btn secondary" to="/pagos">Ver cuotas</Link>
-      <Link className="btn secondary" to="/historial">Ver historial</Link>
+      <div className="link-row">
+        <Link className="btn secondary" to="/progreso">Ver progreso</Link>
+        <Link className="btn secondary" to="/historial">Ver historial</Link>
+      </div>
       {profile && <ClientFiles clientId={profile.id} canUpload={false} />}
     </section>
   )
@@ -116,6 +159,7 @@ export function WorkoutPage() {
   const [felt, setFelt] = useState('')
   const [notes, setNotes] = useState('')
   const [message, setMessage] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -131,21 +175,61 @@ export function WorkoutPage() {
   })
 
   useEffect(() => {
-    if (!supabase || !assignmentId) return
-    supabase
+    if (!assignmentId || !profile) return
+    const clientId = profile.id
+
+    async function apply(nextRoutine: Routine, list: RoutineExercise[], openId: string | null) {
+      setRoutine(nextRoutine)
+      setExercises(list)
+      const nextDrafts: Record<string, SetDraft[]> = {}
+      for (const exercise of list) {
+        nextDrafts[exercise.id] = Array.from({ length: exercise.target_sets }, () => ({
+          weight: '',
+          reps: '',
+          rpe: '',
+          notes: '',
+        }))
+      }
+      if (openId) {
+        const saved = await readDraft<Record<string, SetDraft[]>>(`legacy:${openId}`)
+        setDrafts(saved || nextDrafts)
+        setWorkoutId(openId)
+        setNeedsWellness(false)
+        setSaved(false)
+      } else {
+        setDrafts(nextDrafts)
+        setNeedsWellness(true)
+        setSaved(false)
+      }
+      setLoaded(true)
+    }
+
+    async function loadCached() {
+      const cached = await readSessionCache<{ routine: Routine; exercises: RoutineExercise[]; workoutId: string | null }>(`legacy:${assignmentId}`)
+      if (!cached) {
+        setError('Sin conexión y esta rutina todavía no está guardada en el celular.')
+        return
+      }
+      await apply(cached.routine, cached.exercises, cached.workoutId)
+    }
+
+    if (!supabase || isOffline()) {
+      void loadCached()
+      return
+    }
+
+    const client = supabase
+    client
       .from('routine_assignments')
       .select('*, routines(*)')
       .eq('id', assignmentId)
       .maybeSingle()
       .then(async ({ data, error: loadError }) => {
         if (loadError || !data) {
-          setError(loadError?.message || 'No se encontró la rutina')
+          await loadCached()
           return
         }
         const nextRoutine = data.routines as Routine
-        setRoutine(nextRoutine)
-        const client = supabase
-        if (!client) return
         const { data: exData, error: exError } = await client
           .from('routine_exercises')
           .select('*')
@@ -156,33 +240,20 @@ export function WorkoutPage() {
           return
         }
         const list = (exData || []) as RoutineExercise[]
-        setExercises(list)
-        const nextDrafts: Record<string, SetDraft[]> = {}
-        for (const exercise of list) {
-          nextDrafts[exercise.id] = Array.from({ length: exercise.target_sets }, () => ({
-            weight: '',
-            reps: '',
-            rpe: '',
-            notes: '',
-          }))
-        }
-        setDrafts(nextDrafts)
-        if (!profile) return
         const { data: open } = await client
           .from('workout_logs')
           .select('id')
-          .eq('client_id', profile.id)
+          .eq('client_id', clientId)
           .eq('assignment_id', assignmentId)
           .is('completed_at', null)
           .order('performed_at', { ascending: false })
           .limit(1)
-        if (open?.[0]) {
-          setWorkoutId(open[0].id)
-          setNeedsWellness(false)
-        } else {
-          setNeedsWellness(true)
-        }
-        setLoaded(true)
+        const openId = open?.[0]?.id || null
+        await apply(nextRoutine, list, openId)
+        await saveSessionCache(`legacy:${assignmentId}`, { routine: nextRoutine, exercises: list, workoutId: openId })
+      })
+      .then(undefined, () => {
+        void loadCached()
       })
   }, [assignmentId, profile])
 
@@ -192,49 +263,65 @@ export function WorkoutPage() {
     setDrafts((current) => {
       const sets = [...(current[exerciseId] || [])]
       sets[index] = { ...sets[index], ...patch }
-      return { ...current, [exerciseId]: sets }
+      const next = { ...current, [exerciseId]: sets }
+      if (workoutId) void saveDraft(`legacy:${workoutId}`, next)
+      return next
     })
   }
 
   async function startSession(event: FormEvent) {
     event.preventDefault()
-    if (!supabase || !profile || !assignmentId) return
+    if (!profile || !assignmentId || !routine) return
     if (scores.sleep === null || scores.stress === null || scores.fatigue === null || scores.soreness === null) return
     setBusy(true)
     setError(null)
-    const { data: wellness, error: wellnessError } = await supabase
-      .from('wellness_checks')
-      .insert({
-        client_id: profile.id,
-        sleep: scores.sleep,
-        stress: scores.stress,
-        fatigue: scores.fatigue,
-        soreness: scores.soreness,
-      })
-      .select('id')
-      .single()
-    if (wellnessError || !wellness) {
+    const wellnessId = crypto.randomUUID()
+    const nextWorkoutId = crypto.randomUUID()
+    const wellnessRow = {
+      id: wellnessId,
+      client_id: profile.id,
+      sleep: scores.sleep,
+      stress: scores.stress,
+      fatigue: scores.fatigue,
+      soreness: scores.soreness,
+    }
+    const workoutRow = { id: nextWorkoutId, client_id: profile.id, assignment_id: assignmentId, wellness_id: wellnessId }
+
+    async function keepLocal() {
+      await enqueue({ kind: 'wellness', payload: wellnessRow })
+      await enqueue({ kind: 'workout', payload: workoutRow })
+      await saveSessionCache(`legacy:${assignmentId}`, { routine, exercises, workoutId: nextWorkoutId })
+      setWorkoutId(nextWorkoutId)
+      setNeedsWellness(false)
+      setSaved(false)
+      setMessage('Sesión empezada sin conexión. Se sube cuando vuelva internet.')
+    }
+
+    if (!supabase || isOffline()) {
+      await keepLocal()
       setBusy(false)
-      setError(wellnessError?.message || 'No se pudo guardar el wellness')
       return
     }
-    const { data: workout, error: workoutError } = await supabase
-      .from('workout_logs')
-      .insert({ client_id: profile.id, assignment_id: assignmentId, wellness_id: wellness.id })
-      .select('id')
-      .single()
+    const { error: wellnessError } = await supabase.from('wellness_checks').insert(wellnessRow)
+    if (wellnessError) {
+      await keepLocal()
+      setBusy(false)
+      return
+    }
+    const { error: workoutError } = await supabase.from('workout_logs').insert(workoutRow)
     setBusy(false)
-    if (workoutError || !workout) {
-      setError(workoutError?.message || 'No se pudo empezar la sesión')
-      return
+    if (workoutError) {
+      await enqueue({ kind: 'workout', payload: workoutRow })
     }
-    setWorkoutId(workout.id)
+    await saveSessionCache(`legacy:${assignmentId}`, { routine, exercises, workoutId: nextWorkoutId })
+    setWorkoutId(nextWorkoutId)
     setNeedsWellness(false)
+    setSaved(false)
   }
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    if (!supabase || !profile || !assignmentId || !workoutId) return
+    if (!profile || !assignmentId || !workoutId) return
     setBusy(true)
     setError(null)
     setMessage(null)
@@ -256,18 +343,40 @@ export function WorkoutPage() {
       return
     }
     const rows = pending.map((set) => ({ ...set, workout_log_id: workoutId }))
+    const completedAt = new Date().toISOString()
+    const closePayload = {
+      id: workoutId,
+      completed_at: completedAt,
+      felt: felt.trim() || null,
+      notes: notes.trim() || null,
+    }
+
+    async function keepLocal() {
+      await enqueue({ kind: 'sets', payload: { rows } })
+      await enqueue({ kind: 'complete', payload: closePayload })
+      await enqueue({ kind: 'after-workout', payload: {} })
+      await saveSessionCache(`legacy:${assignmentId}`, { routine, exercises, workoutId: null })
+      setSaved(true)
+      setMessage('Entrenamiento guardado en el celular. Se sube cuando vuelva internet.')
+    }
+
+    if (!supabase || isOffline()) {
+      await keepLocal()
+      setBusy(false)
+      return
+    }
     const { error: insertError } = await supabase.from('set_logs').insert(rows)
     if (insertError) {
+      await keepLocal()
       setBusy(false)
-      setError(insertError.message)
       return
     }
     const { error: closeError } = await supabase
       .from('workout_logs')
       .update({
-        felt: felt.trim() || null,
-        notes: notes.trim() || null,
-        completed_at: new Date().toISOString(),
+        felt: closePayload.felt,
+        notes: closePayload.notes,
+        completed_at: completedAt,
       })
       .eq('id', workoutId)
     setBusy(false)
@@ -275,7 +384,10 @@ export function WorkoutPage() {
       setError(closeError.message)
       return
     }
-    setMessage('Entrenamiento guardado')
+    const { data: opened } = await supabase.rpc('open_after_workout_surveys')
+    await saveSessionCache(`legacy:${assignmentId}`, { routine, exercises, workoutId: null })
+    setSaved(true)
+    setMessage(opened ? 'Entrenamiento guardado. Tenés una encuesta para responder.' : 'Entrenamiento guardado')
   }
 
   if (loaded && needsWellness) {
@@ -396,10 +508,11 @@ export function WorkoutPage() {
         <label htmlFor="notes">Notas del entrenamiento</label>
         <textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
         {message && <p className="ok notice">{message}</p>}
+        {message?.includes('encuesta') && <Link className="btn secondary" to="/encuestas">Responder encuesta</Link>}
         {error && <p className="error notice">{error}</p>}
       </section>
       <div className="save-bar">
-        <button className="btn" disabled={busy || !canSave || !loaded || Boolean(message)} type="submit">Guardar series</button>
+        <button className="btn" disabled={busy || !canSave || !loaded || saved} type="submit">Guardar series</button>
       </div>
     </form>
   )
