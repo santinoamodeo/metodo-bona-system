@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import type { Profile, Routine, RoutineAssignment } from '../lib/types'
+import { Phrase } from '../components/Phrase'
 import { WorkoutList } from './HistoryPages'
 
 export function TrainerHome() {
@@ -32,6 +33,7 @@ export function TrainerHome() {
       <section>
         <p className="page-kicker">Profe Bona</p>
         <h1 className="page-title">Panel</h1>
+        <Phrase />
         <p className="page-lead">Creá clientes, armá rutinas y asignalas. Ellos entran con el usuario y la contraseña que les pases.</p>
         {error && <p className="error notice">{error}</p>}
         <div className="stats">
@@ -49,6 +51,8 @@ export function TrainerHome() {
         <h2>Asignaciones</h2>
         <p className="muted">{assignments.length} {assignments.length === 1 ? 'rutina asignada' : 'rutinas asignadas'}</p>
         <Link className="btn" to="/plan">Armar rutina por días</Link>
+        <Link className="btn secondary" to="/reportes">Reportes</Link>
+        <Link className="btn secondary" to="/pagos">Cuotas</Link>
         <Link className="btn secondary" to="/rutinas">Rutinas anteriores</Link>
       </section>
       <section>

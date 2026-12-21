@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import type { Routine, RoutineAssignment, RoutineExercise } from '../lib/types'
+import { Phrase } from '../components/Phrase'
+import { RestTimer } from '../components/RestTimer'
+import { ClientFiles, useOpenPayments } from './OpsPages'
 
 type AssignmentView = RoutineAssignment & { routines: Routine | null }
 
@@ -13,6 +16,7 @@ export function ClientHome() {
   const [items, setItems] = useState<AssignmentView[]>([])
   const [nextDay, setNextDay] = useState<{ id: string; day_number: number; routine: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const pendingPayments = useOpenPayments(profile?.id)
 
   useEffect(() => {
     if (!supabase || !profile) return
@@ -55,7 +59,9 @@ export function ClientHome() {
     <section>
       <p className="page-kicker">Tu entrenamiento</p>
       <h1 className="page-title">Hola, {profile?.display_name}</h1>
+      <Phrase />
       <p className="page-lead">Abrí la rutina y anotá cada serie con el pulgar.</p>
+      {pendingPayments > 0 && <Link className="notice" to="/pagos">{pendingPayments === 1 ? 'Tenés 1 cuota pendiente' : `Tenés ${pendingPayments} cuotas pendientes`}</Link>}
       {error && <p className="error notice">{error}</p>}
       {nextDay && (
         <Link className="routine-card" to={`/dia/${nextDay.id}`}>
@@ -76,7 +82,10 @@ export function ClientHome() {
           <span className="go">Abrir</span>
         </Link>
       ))}
+      <Link className="btn secondary" to="/progreso">Ver progreso</Link>
+      <Link className="btn secondary" to="/pagos">Ver cuotas</Link>
       <Link className="btn secondary" to="/historial">Ver historial</Link>
+      {profile && <ClientFiles clientId={profile.id} canUpload={false} />}
     </section>
   )
 }
@@ -102,6 +111,8 @@ export function WorkoutPage() {
   const [loaded, setLoaded] = useState(false)
   const [needsWellness, setNeedsWellness] = useState(false)
   const [workoutId, setWorkoutId] = useState<string | null>(null)
+  const [restLeft, setRestLeft] = useState<number | null>(null)
+  const stopRest = useCallback(() => setRestLeft(null), [])
   const [scores, setScores] = useState<{ sleep: number | null; stress: number | null; fatigue: number | null; soreness: number | null }>({
     sleep: null,
     stress: null,
@@ -298,6 +309,7 @@ export function WorkoutPage() {
       <Link className="back" to="/">← Tus rutinas</Link>
       <p className="page-kicker">Rutina</p>
       <h1 className="page-title">{routine?.name || 'Rutina'}</h1>
+      {restLeft !== null && <RestTimer seconds={restLeft} onDone={stopRest} />}
       {!loaded && <p className="page-lead">Cargando rutina…</p>}
       {loaded && exercises.map((exercise) => (
         <section className="card exercise-block" key={exercise.id}>
@@ -346,6 +358,11 @@ export function WorkoutPage() {
                 value={set.notes}
                 onChange={(e) => updateSet(exercise.id, index, { notes: e.target.value })}
               />
+              {(exercise.rest_seconds ?? 90) > 0 && (
+                <button className="btn secondary" type="button" onClick={() => setRestLeft(exercise.rest_seconds ?? 90)}>
+                  Terminé la serie · descanso {exercise.rest_seconds ?? 90}s
+                </button>
+              )}
             </div>
           ))}
         </section>

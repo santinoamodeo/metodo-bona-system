@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../lib/types'
 import { formatWhen, groupSets, loadWorkout, loadWorkouts, workoutTitle, type LoggedSet, type WorkoutSummary } from '../lib/workouts'
+import { ClientAccount, ClientFiles } from './OpsPages'
 
 function WorkoutCard({ workout, showClient }: { workout: WorkoutSummary; showClient?: boolean }) {
   return (
@@ -87,6 +88,8 @@ export function ClientDetailPage() {
       <h1 className="page-title">{client?.display_name || 'Cliente'}</h1>
       {client && <p className="page-lead">@{client.username}</p>}
       {error && <p className="error notice">{error}</p>}
+      {client && <ClientAccount client={client} onSaved={setClient} />}
+      {clientId && <ClientFiles clientId={clientId} canUpload />}
       <h2 style={{ marginTop: 22 }}>Entrenamientos</h2>
       {clientId && <WorkoutList clientId={clientId} />}
     </section>

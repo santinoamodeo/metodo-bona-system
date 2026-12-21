@@ -5,6 +5,7 @@ export type Profile = {
   username: string
   display_name: string
   role: Role
+  active: boolean
   created_at: string
 }
 
@@ -44,6 +45,9 @@ export type DayExercise = {
   target_detail: string | null
   effort: EffortKind
   notes: string | null
+  rest_seconds: number
+  group_key: string | null
+  group_kind: 'superset' | 'circuit' | null
   exercise_library: LibraryExercise | null
 }
 
@@ -54,6 +58,7 @@ export type RoutineExercise = {
   target_sets: number
   target_reps: string
   sort_order: number
+  rest_seconds: number
 }
 
 export type RoutineAssignment = {

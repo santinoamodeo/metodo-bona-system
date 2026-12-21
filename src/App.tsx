@@ -2,7 +2,7 @@ import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ClientHome, WorkoutPage } from './pages/ClientHome'
 import { LoginPage } from './pages/LoginPage'
-import { SurveysPlaceholder } from './pages/SurveysPlaceholder'
+import { PaymentsPage, ProgressPage, ReportsPage, SurveysPage } from './pages/OpsPages'
 import { ClientDetailPage, ClientHistoryPage, WorkoutDetailPage } from './pages/HistoryPages'
 import { DaySessionPage, PlanPage } from './pages/TrainingPages'
 import { ClientsPage, RoutinesPage, TrainerHome } from './pages/TrainerHome'
@@ -41,6 +41,18 @@ function Shell() {
 
   if (!session || !profile) return <LoginPage />
 
+  if (profile.role === 'client' && profile.active === false) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <h1>Acceso pausado</h1>
+          <p className="page-lead">El Profe pausó esta cuenta. Cuando la reactive, volvés a entrar con tu usuario.</p>
+          <button className="btn" type="button" onClick={() => void signOut()}>Salir</button>
+        </div>
+      </div>
+    )
+  }
+
   const isTrainer = profile.role === 'trainer'
 
   return (
@@ -60,11 +72,14 @@ function Shell() {
           {isTrainer && <Route path="/clientes/:clientId" element={<ClientDetailPage />} />}
           {isTrainer && <Route path="/rutinas" element={<RoutinesPage />} />}
           {isTrainer && <Route path="/plan" element={<PlanPage />} />}
+          {isTrainer && <Route path="/reportes" element={<ReportsPage />} />}
+          <Route path="/pagos" element={<PaymentsPage />} />
           {!isTrainer && <Route path="/rutina/:assignmentId" element={<WorkoutPage />} />}
           {!isTrainer && <Route path="/dia/:dayId" element={<DaySessionPage />} />}
           {!isTrainer && <Route path="/historial" element={<ClientHistoryPage />} />}
+          {!isTrainer && <Route path="/progreso" element={<ProgressPage />} />}
           <Route path="/historial/:workoutId" element={<WorkoutDetailPage />} />
-          <Route path="/encuestas" element={<SurveysPlaceholder />} />
+          <Route path="/encuestas" element={<SurveysPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
@@ -74,6 +89,8 @@ function Shell() {
           {isTrainer && <NavLink to="/clientes"><Icon name="people" />Clientes</NavLink>}
         {isTrainer && <NavLink to="/rutinas"><Icon name="routine" />Rutinas</NavLink>}
         {!isTrainer && <NavLink to="/historial"><Icon name="history" />Historial</NavLink>}
+        {!isTrainer && <NavLink to="/progreso"><Icon name="routine" />Progreso</NavLink>}
+        {isTrainer && <NavLink to="/reportes"><Icon name="history" />Reportes</NavLink>}
         <NavLink to="/encuestas"><Icon name="survey" />Encuestas</NavLink>
           <button
             type="button"

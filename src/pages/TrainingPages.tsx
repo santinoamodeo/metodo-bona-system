@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { RestTimer } from '../components/RestTimer'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
@@ -40,6 +41,9 @@ export function PlanPage() {
   const [targetReps, setTargetReps] = useState('10')
   const [targetDetail, setTargetDetail] = useState('')
   const [effort, setEffort] = useState<EffortKind>('rpe')
+  const [restSeconds, setRestSeconds] = useState('90')
+  const [groupKey, setGroupKey] = useState('')
+  const [groupKind, setGroupKind] = useState<'superset' | 'circuit'>('superset')
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -184,6 +188,9 @@ export function PlanPage() {
       target_reps: targetReps.trim() || null,
       target_detail: targetDetail.trim() || null,
       effort,
+      rest_seconds: Number(restSeconds) || 0,
+      group_key: groupKey || null,
+      group_kind: groupKey ? groupKind : null,
     })
     setBusy(false)
     if (insertError) {
@@ -310,6 +317,24 @@ export function PlanPage() {
               <option value="rpe">RPE</option>
               <option value="rir">RIR</option>
             </select>
+            <label htmlFor="restSeconds">Descanso entre series, en segundos</label>
+            <input id="restSeconds" type="number" min={0} max={600} value={restSeconds} onChange={(e) => setRestSeconds(e.target.value)} />
+            <div className="row">
+              <div>
+                <label htmlFor="groupKey">Grupo</label>
+                <select id="groupKey" value={groupKey} onChange={(e) => setGroupKey(e.target.value)}>
+                  <option value="">Suelto</option>
+                  {['A', 'B', 'C', 'D'].map((key) => <option key={key} value={key}>Grupo {key}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="groupKind">Tipo de grupo</label>
+                <select id="groupKind" value={groupKind} onChange={(e) => setGroupKind(e.target.value as 'superset' | 'circuit')} disabled={!groupKey}>
+                  <option value="superset">Superserie</option>
+                  <option value="circuit">Circuito</option>
+                </select>
+              </div>
+            </div>
             <button className="btn" disabled={busy || library.length === 0} type="submit">Sumar al día</button>
           </form>
         )}
@@ -321,6 +346,8 @@ export function PlanPage() {
                 {item.target_sets ? `${item.target_sets} series` : 'Sin series'}
                 {item.target_reps ? ` · ${item.target_reps}` : ''}
                 {` · ${item.effort.toUpperCase()}`}
+                {` · ${item.rest_seconds ?? 90}s`}
+                {item.group_key ? ` · ${item.group_kind === 'circuit' ? 'Circuito' : 'Superserie'} ${item.group_key}` : ''}
               </span>
             </span>
           </div>
@@ -348,6 +375,8 @@ export function DaySessionPage() {
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [restLeft, setRestLeft] = useState<number | null>(null)
+  const stopRest = useCallback(() => setRestLeft(null), [])
 
   useEffect(() => {
     if (!supabase || !dayId || !profile) return
@@ -509,6 +538,7 @@ export function DaySessionPage() {
       <Link className="back" to="/">← Inicio</Link>
       <p className="page-kicker">{routine?.name || 'Rutina'} · Día {day?.day_number}</p>
       <h1 className="page-title">Sesión</h1>
+      {restLeft !== null && <RestTimer seconds={restLeft} onDone={stopRest} />}
       {exercises.length === 0 && <p className="empty">Este día todavía no tiene ejercicios.</p>}
       {exercises.map((exercise) => {
         const library = exercise.exercise_library
@@ -518,6 +548,7 @@ export function DaySessionPage() {
               <h2>{library?.name || 'Ejercicio'}</h2>
               <span className="muted">{exercise.target_sets || 1} × {exercise.target_reps || exercise.target_detail || 'libre'}</span>
             </div>
+            {exercise.group_key && <p className="muted">{exercise.group_kind === 'circuit' ? 'Circuito' : 'Superserie'} {exercise.group_key}</p>}
             {library?.description && <p className="muted">{library.description}</p>}
             {library?.video_url && <p><a href={library.video_url} target="_blank" rel="noreferrer">Ver video</a></p>}
             {exercise.notes && <p className="muted">{exercise.notes}</p>}
@@ -539,6 +570,11 @@ export function DaySessionPage() {
                   </div>
                 </div>
                 <input className="set-note" placeholder="Nota de la serie" value={set.notes} onChange={(e) => updateSet(exercise.id, index, { notes: e.target.value })} />
+                {(exercise.rest_seconds ?? 90) > 0 && (
+                  <button className="btn secondary" type="button" onClick={() => setRestLeft(exercise.rest_seconds ?? 90)}>
+                    Terminé la serie · descanso {exercise.rest_seconds ?? 90}s
+                  </button>
+                )}
               </div>
             ))}
           </section>

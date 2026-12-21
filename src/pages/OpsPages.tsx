@@ -1,0 +1,568 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Bars } from '../components/Bars'
+import { useAuth } from '../lib/auth'
+import { supabase } from '../lib/supabase'
+import type { Profile } from '../lib/types'
+import { loadWorkouts, type LoggedSet, type WorkoutSummary } from '../lib/workouts'
+
+type Payment = {
+  id: string
+  client_id: string
+  amount: number
+  period_label: string
+  due_on: string | null
+  paid_on: string | null
+  notes: string | null
+}
+
+type Evaluation = {
+  id: string
+  client_id: string
+  title: string
+  kind: 'evaluacion' | 'reevaluacion'
+  storage_path: string
+  created_at: string
+}
+
+type Question = {
+  id: string
+  prompt: string
+  kind: 'text' | 'scale'
+  sort_order: number
+  active: boolean
+}
+
+type Answer = {
+  id: string
+  client_id: string
+  question_id: string
+  answer: string
+  created_at: string
+  profiles?: { display_name: string } | null
+  survey_questions?: { prompt: string } | null
+}
+
+function money(value: number) {
+  return value.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
+}
+
+async function loadSets(workoutIds: string[]) {
+  if (!supabase || workoutIds.length === 0) return [] as LoggedSet[]
+  const { data, error } = await supabase
+    .from('set_logs')
+    .select('*, routine_exercises(name), day_exercises(exercise_library(name))')
+    .in('workout_log_id', workoutIds)
+  if (error) throw new Error(error.message)
+  return (data || []) as LoggedSet[]
+}
+
+function volumeOf(sets: LoggedSet[]) {
+  return sets.reduce((sum, set) => sum + (set.weight_kg || 0) * (set.reps || 0), 0)
+}
+
+function bestLoads(sets: LoggedSet[]) {
+  const best = new Map<string, number>()
+  for (const set of sets) {
+    const name = set.routine_exercises?.name || set.day_exercises?.exercise_library?.name || 'Ejercicio'
+    const weight = set.weight_kg || 0
+    best.set(name, Math.max(best.get(name) || 0, weight))
+  }
+  return [...best.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 8)
+}
+
+function weekCounts(workouts: WorkoutSummary[]) {
+  const counts = new Map<string, number>()
+  for (const workout of workouts) {
+    const date = new Date(workout.performed_at)
+    const label = date.toLocaleDateString('es-AR', { day: 'numeric', month: 'short', timeZone: 'America/Argentina/Mendoza' })
+    counts.set(label, (counts.get(label) || 0) + 1)
+  }
+  return [...counts.entries()].slice(0, 8).reverse().map(([label, value]) => ({ label, value }))
+}
+
+export function ProgressPage() {
+  const { profile } = useAuth()
+  const [workouts, setWorkouts] = useState<WorkoutSummary[]>([])
+  const [sets, setSets] = useState<LoggedSet[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!profile) return
+    loadWorkouts(profile.id).then(async (result) => {
+      if (result.error) {
+        setError(result.error)
+        return
+      }
+      const done = result.data.filter((workout) => workout.completed_at)
+      setWorkouts(done)
+      try {
+        setSets(await loadSets(done.map((workout) => workout.id)))
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'No se pudo cargar el progreso')
+      }
+    })
+  }, [profile])
+
+  return (
+    <section>
+      <p className="page-kicker">Tu progreso</p>
+      <h1 className="page-title">Cargas</h1>
+      <p className="page-lead">Días entrenados y el peso más alto de cada ejercicio.</p>
+      {error && <p className="error notice">{error}</p>}
+      <section className="card" style={{ marginTop: 16 }}>
+        <h2>{workouts.length} {workouts.length === 1 ? 'sesión' : 'sesiones'}</h2>
+        <p className="muted">Volumen total {Math.round(volumeOf(sets))} kg</p>
+        {workouts.length === 0 ? <p className="empty">Todavía no hay sesiones para graficar.</p> : <Bars items={weekCounts(workouts)} />}
+      </section>
+      <section className="card">
+        <h2>Mejor carga</h2>
+        {sets.length === 0 ? <p className="empty">Cuando guardes series, acá aparece el peso.</p> : <Bars items={bestLoads(sets)} />}
+      </section>
+    </section>
+  )
+}
+
+export function ReportsPage() {
+  const [clients, setClients] = useState<Profile[]>([])
+  const [clientId, setClientId] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [workouts, setWorkouts] = useState<WorkoutSummary[]>([])
+  const [sets, setSets] = useState<LoggedSet[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!supabase) return
+    supabase.from('profiles').select('*').eq('role', 'client').order('display_name').then(({ data }) => {
+      setClients((data || []) as Profile[])
+    })
+  }, [])
+
+  async function run(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    const result = await loadWorkouts(clientId || undefined)
+    if (result.error) {
+      setBusy(false)
+      setError(result.error)
+      return
+    }
+    const start = from ? new Date(`${from}T00:00:00-03:00`).getTime() : 0
+    const end = to ? new Date(`${to}T23:59:59-03:00`).getTime() : Date.now()
+    const filtered = result.data.filter((workout) => {
+      const time = new Date(workout.performed_at).getTime()
+      return workout.completed_at && time >= start && time <= end
+    })
+    setWorkouts(filtered)
+    try {
+      setSets(await loadSets(filtered.map((workout) => workout.id)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo armar el reporte')
+    }
+    setBusy(false)
+  }
+
+  const days = new Set(workouts.map((workout) => workout.performed_at.slice(0, 10))).size
+
+  return (
+    <section>
+      <p className="page-kicker">Para el alumno</p>
+      <h1 className="page-title">Reportes</h1>
+      <p className="page-lead">Elegí un período y mirá las cargas. Después lo ajustamos con lo que Bona quiera ver.</p>
+      <form className="card" style={{ marginTop: 16 }} onSubmit={run}>
+        <label htmlFor="reportClient">Cliente</label>
+        <select id="reportClient" value={clientId} onChange={(e) => setClientId(e.target.value)}>
+          <option value="">Todos</option>
+          {clients.map((client) => (
+            <option key={client.id} value={client.id}>{client.display_name}</option>
+          ))}
+        </select>
+        <div className="row">
+          <div>
+            <label htmlFor="reportFrom">Desde</label>
+            <input id="reportFrom" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="reportTo">Hasta</label>
+            <input id="reportTo" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </div>
+        </div>
+        <button className="btn" disabled={busy} type="submit">Armar reporte</button>
+      </form>
+      {error && <p className="error notice">{error}</p>}
+      {workouts.length > 0 && (
+        <>
+          <section className="card">
+            <h2>{days} {days === 1 ? 'día' : 'días'} · {workouts.length} sesiones</h2>
+            <p className="muted">Volumen {Math.round(volumeOf(sets))} kg · {sets.length} series</p>
+            <Bars items={weekCounts(workouts)} />
+          </section>
+          <section className="card">
+            <h2>Mejor carga</h2>
+            <Bars items={bestLoads(sets)} />
+          </section>
+        </>
+      )}
+    </section>
+  )
+}
+
+export function SurveysPage() {
+  const { profile } = useAuth()
+  const trainer = profile?.role === 'trainer'
+  const [questions, setQuestions] = useState<Question[]>([])
+  const [answers, setAnswers] = useState<Answer[]>([])
+  const [prompt, setPrompt] = useState('')
+  const [kind, setKind] = useState<'text' | 'scale'>('scale')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function refresh() {
+    if (!supabase) return
+    const [{ data: questionData, error: questionError }, { data: answerData, error: answerError }] = await Promise.all([
+      supabase.from('survey_questions').select('*').eq('active', true).order('sort_order'),
+      supabase.from('survey_answers').select('*, profiles(display_name), survey_questions(prompt)').order('created_at', { ascending: false }).limit(30),
+    ])
+    if (questionError || answerError) setError(questionError?.message || answerError?.message || 'No se pudieron cargar las encuestas')
+    setQuestions((questionData || []) as Question[])
+    setAnswers((answerData || []) as Answer[])
+  }
+
+  useEffect(() => {
+    refresh()
+  }, [])
+
+  async function addQuestion(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    const { error: insertError } = await supabase.from('survey_questions').insert({
+      prompt: prompt.trim(),
+      kind,
+      sort_order: questions.length,
+    })
+    if (insertError) setError(insertError.message)
+    else {
+      setPrompt('')
+      setMessage('Pregunta guardada')
+      await refresh()
+    }
+  }
+
+  async function sendAnswers(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase || !profile) return
+    const rows = questions
+      .map((question) => ({ client_id: profile.id, question_id: question.id, answer: (drafts[question.id] || '').trim() }))
+      .filter((row) => row.answer)
+    if (rows.length === 0) {
+      setError('Respondé al menos una pregunta')
+      return
+    }
+    const { error: insertError } = await supabase.from('survey_answers').insert(rows)
+    if (insertError) setError(insertError.message)
+    else {
+      setDrafts({})
+      setMessage('Respuestas enviadas')
+      await refresh()
+    }
+  }
+
+  return (
+    <section>
+      <p className="page-kicker">Después de entrenar</p>
+      <h1 className="page-title">Encuestas</h1>
+      <p className="page-lead">{trainer ? 'Armá las preguntas que el alumno responde.' : 'Contale al Profe cómo te fue.'}</p>
+      {trainer && (
+        <form className="card" style={{ marginTop: 16 }} onSubmit={addQuestion}>
+          <label htmlFor="surveyPrompt">Pregunta</label>
+          <input id="surveyPrompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} required />
+          <label htmlFor="surveyKind">Tipo</label>
+          <select id="surveyKind" value={kind} onChange={(e) => setKind(e.target.value as 'text' | 'scale')}>
+            <option value="scale">Escala del 1 al 7</option>
+            <option value="text">Texto</option>
+          </select>
+          <button className="btn" type="submit">Guardar pregunta</button>
+        </form>
+      )}
+      {!trainer && questions.length > 0 && (
+        <form onSubmit={sendAnswers}>
+          {questions.map((question) => (
+            <section className="card" key={question.id}>
+              <h2>{question.prompt}</h2>
+              {question.kind === 'scale' ? (
+                <div className="score-row">
+                  {[1, 2, 3, 4, 5, 6, 7].map((value) => (
+                    <button
+                      key={value}
+                      className={drafts[question.id] === String(value) ? 'score on' : 'score'}
+                      type="button"
+                      onClick={() => setDrafts((current) => ({ ...current, [question.id]: String(value) }))}
+                    >
+                      {value}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <textarea value={drafts[question.id] || ''} onChange={(e) => setDrafts((current) => ({ ...current, [question.id]: e.target.value }))} />
+              )}
+            </section>
+          ))}
+          <button className="btn" type="submit">Enviar respuestas</button>
+        </form>
+      )}
+      {questions.length === 0 && <p className="empty">Todavía no hay preguntas.</p>}
+      {message && <p className="ok notice">{message}</p>}
+      {error && <p className="error notice">{error}</p>}
+      {trainer && answers.length > 0 && (
+        <section style={{ marginTop: 18 }}>
+          <h2>Últimas respuestas</h2>
+          {answers.map((answer) => (
+            <div className="person-card" key={answer.id}>
+              <span>
+                <strong>{answer.profiles?.display_name || 'Cliente'}</strong>
+                <span className="muted">{answer.survey_questions?.prompt}: {answer.answer}</span>
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+    </section>
+  )
+}
+
+export function PaymentsPage() {
+  const { profile } = useAuth()
+  const trainer = profile?.role === 'trainer'
+  const [clients, setClients] = useState<Profile[]>([])
+  const [items, setItems] = useState<Payment[]>([])
+  const [clientId, setClientId] = useState('')
+  const [amount, setAmount] = useState('')
+  const [period, setPeriod] = useState('')
+  const [due, setDue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  async function refresh() {
+    if (!supabase) return
+    const query = supabase.from('payments').select('*').order('created_at', { ascending: false })
+    const { data, error: loadError } = trainer ? await query : await query.eq('client_id', profile?.id || '')
+    if (loadError) setError(loadError.message)
+    else setItems((data || []) as Payment[])
+  }
+
+  useEffect(() => {
+    refresh()
+    if (trainer && supabase) {
+      supabase.from('profiles').select('*').eq('role', 'client').order('display_name').then(({ data }) => setClients((data || []) as Profile[]))
+    }
+  }, [profile, trainer])
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    const { error: insertError } = await supabase.from('payments').insert({
+      client_id: clientId,
+      amount: Number(amount),
+      period_label: period.trim(),
+      due_on: due || null,
+    })
+    if (insertError) setError(insertError.message)
+    else {
+      setAmount('')
+      setPeriod('')
+      await refresh()
+    }
+  }
+
+  async function markPaid(id: string) {
+    if (!supabase) return
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' })
+    const { error: updateError } = await supabase.from('payments').update({ paid_on: today }).eq('id', id)
+    if (updateError) setError(updateError.message)
+    else await refresh()
+  }
+
+  const nameOf = (id: string) => clients.find((client) => client.id === id)?.display_name || 'Cliente'
+
+  return (
+    <section>
+      <p className="page-kicker">Cuotas</p>
+      <h1 className="page-title">Pagos</h1>
+      {trainer && (
+        <form className="card" style={{ marginTop: 16 }} onSubmit={save}>
+          <label htmlFor="payClient">Cliente</label>
+          <select id="payClient" value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+            <option value="">Elegí un cliente</option>
+            {clients.map((client) => <option key={client.id} value={client.id}>{client.display_name}</option>)}
+          </select>
+          <label htmlFor="payPeriod">Período</label>
+          <input id="payPeriod" value={period} onChange={(e) => setPeriod(e.target.value)} placeholder="Diciembre" required />
+          <label htmlFor="payAmount">Monto</label>
+          <input id="payAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+          <label htmlFor="payDue">Vence</label>
+          <input id="payDue" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          <button className="btn" type="submit">Cargar cuota</button>
+        </form>
+      )}
+      {error && <p className="error notice">{error}</p>}
+      {items.length === 0 && <p className="empty">No hay cuotas cargadas.</p>}
+      {items.map((item) => (
+        <div className="person-card" key={item.id}>
+          <span>
+            <strong>{trainer ? nameOf(item.client_id) : item.period_label}</strong>
+            <span className="muted">{trainer ? `${item.period_label} · ` : ''}{money(Number(item.amount))} · {item.paid_on ? `Pagó el ${item.paid_on}` : 'Pendiente'}</span>
+          </span>
+          {trainer && !item.paid_on && <button className="btn secondary" type="button" onClick={() => markPaid(item.id)}>Marcar pago</button>}
+        </div>
+      ))}
+    </section>
+  )
+}
+
+export function ClientFiles({ clientId, canUpload }: { clientId: string; canUpload: boolean }) {
+  const [items, setItems] = useState<Evaluation[]>([])
+  const [title, setTitle] = useState('')
+  const [kind, setKind] = useState<'evaluacion' | 'reevaluacion'>('evaluacion')
+  const [file, setFile] = useState<File | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function refresh() {
+    if (!supabase) return
+    const { data, error: loadError } = await supabase.from('evaluation_files').select('*').eq('client_id', clientId).order('created_at', { ascending: false })
+    if (loadError) setError(loadError.message)
+    else setItems((data || []) as Evaluation[])
+  }
+
+  useEffect(() => {
+    refresh()
+  }, [clientId])
+
+  async function upload(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase || !file) return
+    if (file.type !== 'application/pdf') {
+      setError('El archivo tiene que ser un PDF')
+      return
+    }
+    const path = `${clientId}/${crypto.randomUUID()}.pdf`
+    const { error: uploadError } = await supabase.storage.from('evaluations').upload(path, file, { contentType: 'application/pdf' })
+    if (uploadError) {
+      setError(uploadError.message)
+      return
+    }
+    const { error: insertError } = await supabase.from('evaluation_files').insert({
+      client_id: clientId,
+      title: title.trim(),
+      kind,
+      storage_path: path,
+    })
+    if (insertError) setError(insertError.message)
+    else {
+      setTitle('')
+      setFile(null)
+      await refresh()
+    }
+  }
+
+  async function openFile(path: string) {
+    if (!supabase) return
+    const { data, error: signError } = await supabase.storage.from('evaluations').createSignedUrl(path, 60)
+    if (signError || !data) setError(signError?.message || 'No se pudo abrir el PDF')
+    else window.open(data.signedUrl, '_blank', 'noopener')
+  }
+
+  return (
+    <section className="card">
+      <h2>Evaluaciones</h2>
+      {canUpload && (
+        <form onSubmit={upload}>
+          <label htmlFor="evalTitle">Título</label>
+          <input id="evalTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          <label htmlFor="evalKind">Tipo</label>
+          <select id="evalKind" value={kind} onChange={(e) => setKind(e.target.value as 'evaluacion' | 'reevaluacion')}>
+            <option value="evaluacion">Evaluación</option>
+            <option value="reevaluacion">Reevaluación</option>
+          </select>
+          <label htmlFor="evalFile">PDF</label>
+          <input id="evalFile" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} required />
+          <button className="btn" type="submit">Subir PDF</button>
+        </form>
+      )}
+      {error && <p className="error notice">{error}</p>}
+      {items.length === 0 && <p className="empty">Todavía no hay evaluaciones.</p>}
+      {items.map((item) => (
+        <button className="person-card" type="button" key={item.id} onClick={() => openFile(item.storage_path)}>
+          <span>
+            <strong>{item.title}</strong>
+            <span className="muted">{item.kind === 'reevaluacion' ? 'Reevaluación' : 'Evaluación'}</span>
+          </span>
+          <span className="go">Abrir</span>
+        </button>
+      ))}
+    </section>
+  )
+}
+
+export function ClientAccount({ client, onSaved }: { client: Profile; onSaved: (client: Profile) => void }) {
+  const [name, setName] = useState(client.display_name)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setName(client.display_name)
+  }, [client.display_name])
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    const { data, error: updateError } = await supabase
+      .from('profiles')
+      .update({ display_name: name.trim() })
+      .eq('id', client.id)
+      .select('*')
+      .single()
+    if (updateError || !data) setError(updateError?.message || 'No se pudo guardar')
+    else onSaved(data as Profile)
+  }
+
+  async function toggle() {
+    if (!supabase) return
+    const { data, error: updateError } = await supabase
+      .from('profiles')
+      .update({ active: !client.active })
+      .eq('id', client.id)
+      .select('*')
+      .single()
+    if (updateError || !data) setError(updateError?.message || 'No se pudo cambiar el acceso')
+    else onSaved(data as Profile)
+  }
+
+  return (
+    <section className="card">
+      <h2>Cuenta</h2>
+      <form onSubmit={save}>
+        <label htmlFor="clientName">Nombre</label>
+        <input id="clientName" value={name} onChange={(e) => setName(e.target.value)} required />
+        <button className="btn" type="submit">Guardar nombre</button>
+      </form>
+      <button className="btn secondary" type="button" onClick={toggle}>
+        {client.active === false ? 'Reactivar acceso' : 'Pausar acceso'}
+      </button>
+      {client.active === false && <p className="muted">Este alumno no puede usar la app hasta que lo reactives.</p>}
+      {error && <p className="error notice">{error}</p>}
+    </section>
+  )
+}
+
+export function useOpenPayments(clientId?: string) {
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    if (!supabase || !clientId) return
+    supabase.from('payments').select('id', { count: 'exact', head: true }).eq('client_id', clientId).is('paid_on', null).then(({ count: next }) => {
+      setCount(next || 0)
+    })
+  }, [clientId])
+  return count
+}
+
