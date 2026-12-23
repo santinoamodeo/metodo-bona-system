@@ -6,6 +6,7 @@ export type Profile = {
   display_name: string
   role: Role
   active: boolean
+  fee_due_on: string | null
   created_at: string
 }
 
@@ -20,13 +21,29 @@ export type Routine = {
 export type ExerciseKind = 'strength' | 'bodyweight' | 'cardio' | 'duration'
 export type EffortKind = 'rpe' | 'rir'
 
+export type ExerciseCategory = {
+  id: string
+  name: string
+  sort_order: number
+}
+
 export type LibraryExercise = {
   id: string
   name: string
   description: string | null
   video_url: string | null
   kind: ExerciseKind
+  category_id: string | null
   created_at: string
+}
+
+export type RoutineBlock = {
+  id: string
+  day_id: string
+  title: string
+  rounds: number | null
+  notes: string | null
+  sort_order: number
 }
 
 export type RoutineDay = {
@@ -40,6 +57,7 @@ export type DayExercise = {
   id: string
   day_id: string
   exercise_id: string
+  block_id: string | null
   sort_order: number
   target_sets: number | null
   target_reps: string | null
@@ -91,5 +109,6 @@ export type SetLog = {
   reps: number | null
   rpe: number | null
   rir: number | null
+  borg: number | null
   notes: string | null
 }

@@ -8,6 +8,7 @@ import type { Routine, RoutineAssignment, RoutineDay, RoutineExercise } from '..
 import { Phrase } from '../components/Phrase'
 import { RestTimer } from '../components/RestTimer'
 import { ClientFiles, useOpenPayments } from './OpsPages'
+import { BORG } from '../lib/borg'
 
 type AssignmentView = RoutineAssignment & { routines: Routine | null }
 
@@ -110,7 +111,7 @@ export function ClientHome() {
       <p className="page-lead">Abrí la rutina y anotá cada serie con el pulgar.</p>
       {(pendingPayments > 0 || pendingSurveys > 0) && (
         <div className="notice-stack">
-          {pendingPayments > 0 && <Link className="notice-pill" to="/pagos">{pendingPayments === 1 ? 'Tenés 1 cuota pendiente' : `Tenés ${pendingPayments} cuotas pendientes`}</Link>}
+          {pendingPayments > 0 && <Link className="notice-pill" to="/pagos">Tenés la cuota para pagar</Link>}
           {pendingSurveys > 0 && <Link className="notice-pill" to="/encuestas">{pendingSurveys === 1 ? 'Tenés 1 encuesta pendiente' : `Tenés ${pendingSurveys} encuestas pendientes`}</Link>}
         </div>
       )}
@@ -146,7 +147,7 @@ export function ClientHome() {
 type SetDraft = {
   weight: string
   reps: string
-  rpe: string
+  borg: string
   notes: string
 }
 
@@ -166,6 +167,7 @@ export function WorkoutPage() {
   const [needsWellness, setNeedsWellness] = useState(false)
   const [workoutId, setWorkoutId] = useState<string | null>(null)
   const [restLeft, setRestLeft] = useState<number | null>(null)
+  const [manualRest, setManualRest] = useState('90')
   const stopRest = useCallback(() => setRestLeft(null), [])
   const [scores, setScores] = useState<{ sleep: number | null; stress: number | null; fatigue: number | null; soreness: number | null }>({
     sleep: null,
@@ -186,7 +188,7 @@ export function WorkoutPage() {
         nextDrafts[exercise.id] = Array.from({ length: exercise.target_sets }, () => ({
           weight: '',
           reps: '',
-          rpe: '',
+          borg: '',
           notes: '',
         }))
       }
@@ -332,10 +334,10 @@ export function WorkoutPage() {
           set_number: index + 1,
           weight_kg: set.weight === '' ? null : Number(set.weight),
           reps: set.reps === '' ? null : Number(set.reps),
-          rpe: set.rpe === '' ? null : Number(set.rpe),
+          borg: set.borg === '' ? null : Number(set.borg),
           notes: set.notes.trim() || null,
         }))
-        .filter((set) => set.weight_kg !== null || set.reps !== null || set.rpe !== null || set.notes),
+        .filter((set) => set.weight_kg !== null || set.reps !== null || set.borg !== null || set.notes),
     )
     if (pending.length === 0) {
       setBusy(false)
@@ -432,6 +434,13 @@ export function WorkoutPage() {
       <p className="page-kicker">Rutina</p>
       <h1 className="page-title">{routine?.name || 'Rutina'}</h1>
       {restLeft !== null && <RestTimer seconds={restLeft} onDone={stopRest} />}
+      <div className="manual-timer">
+        <label htmlFor="legacyRest">Descanso manual, en segundos</label>
+        <div className="inline-add">
+          <input id="legacyRest" inputMode="numeric" value={manualRest} onChange={(e) => setManualRest(e.target.value)} />
+          <button className="btn secondary" type="button" onClick={() => setRestLeft(Math.max(1, Number(manualRest) || 0))}>Iniciar</button>
+        </div>
+      </div>
       {!loaded && <p className="page-lead">Cargando rutina…</p>}
       {loaded && exercises.map((exercise) => (
         <section className="card exercise-block" key={exercise.id}>
@@ -463,15 +472,16 @@ export function WorkoutPage() {
                     onChange={(e) => updateSet(exercise.id, index, { reps: e.target.value })}
                   />
                 </div>
-                <div>
-                  <label htmlFor={`${exercise.id}-${index}-rpe`}>RPE</label>
-                  <input
-                    id={`${exercise.id}-${index}-rpe`}
-                    inputMode="decimal"
-                    placeholder=""
-                    value={set.rpe}
-                    onChange={(e) => updateSet(exercise.id, index, { rpe: e.target.value })}
-                  />
+                <div className="borg-field">
+                  <label htmlFor={`${exercise.id}-${index}-borg`}>Borg</label>
+                  <select
+                    id={`${exercise.id}-${index}-borg`}
+                    value={set.borg}
+                    onChange={(e) => updateSet(exercise.id, index, { borg: e.target.value })}
+                  >
+                    <option value="">—</option>
+                    {BORG.map((item) => <option key={item.value} value={item.value}>{item.value} · {item.label}</option>)}
+                  </select>
                 </div>
               </div>
               <input

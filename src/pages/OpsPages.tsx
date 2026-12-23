@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../lib/types'
 import { loadWorkouts, type LoggedSet, type WorkoutSummary } from '../lib/workouts'
+import { FEE_AMOUNT, addMonth, feeIsDue, feeIsOverdue, formatFeeDate, markFeePaid, money, periodLabel, todayMendoza } from '../lib/fees'
 
 type Payment = {
   id: string
@@ -67,10 +68,6 @@ type Answer = {
   created_at: string
   profiles?: { display_name: string } | null
   survey_questions?: { prompt: string } | null
-}
-
-function money(value: number) {
-  return value.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 }
 
 async function loadSets(workoutIds: string[]) {
@@ -576,83 +573,105 @@ export function PaymentsPage() {
   const trainer = profile?.role === 'trainer'
   const [clients, setClients] = useState<Profile[]>([])
   const [items, setItems] = useState<Payment[]>([])
-  const [clientId, setClientId] = useState('')
-  const [amount, setAmount] = useState('')
-  const [period, setPeriod] = useState('')
-  const [due, setDue] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const today = todayMendoza()
 
   async function refresh() {
     if (!supabase) return
-    const query = supabase.from('payments').select('*').order('created_at', { ascending: false })
-    const { data, error: loadError } = trainer ? await query : await query.eq('client_id', profile?.id || '')
-    if (loadError) setError(loadError.message)
-    else setItems((data || []) as Payment[])
+    const query = supabase.from('payments').select('*').not('paid_on', 'is', null).order('paid_on', { ascending: false })
+    const paid = trainer ? await query : await query.eq('client_id', profile?.id || '')
+    if (paid.error) setError(paid.error.message)
+    else setItems((paid.data || []) as Payment[])
+    if (trainer) {
+      const people = await supabase.from('profiles').select('*').eq('role', 'client').order('display_name')
+      if (people.error) setError(people.error.message)
+      else setClients((people.data || []) as Profile[])
+    }
   }
 
   useEffect(() => {
     refresh()
-    if (trainer && supabase) {
-      supabase.from('profiles').select('*').eq('role', 'client').order('display_name').then(({ data }) => setClients((data || []) as Profile[]))
-    }
   }, [profile, trainer])
 
-  async function save(event: FormEvent) {
-    event.preventDefault()
-    if (!supabase) return
-    const { error: insertError } = await supabase.from('payments').insert({
-      client_id: clientId,
-      amount: Number(amount),
-      period_label: period.trim(),
-      due_on: due || null,
-    })
-    if (insertError) setError(insertError.message)
-    else {
-      setAmount('')
-      setPeriod('')
-      await refresh()
+  async function collect(client: Profile) {
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    const problem = await markFeePaid(client)
+    if (problem) {
+      setBusy(false)
+      setError(problem)
+      return
     }
+    const nextDue = client.fee_due_on ? addMonth(client.fee_due_on) : null
+    setClients((current) => current.map((row) => row.id === client.id ? { ...row, fee_due_on: nextDue } : row))
+    setItems((current) => [{
+      id: `paid-${client.id}-${client.fee_due_on}`,
+      client_id: client.id,
+      amount: FEE_AMOUNT,
+      period_label: client.fee_due_on ? periodLabel(client.fee_due_on) : 'Cuota',
+      due_on: client.fee_due_on,
+      paid_on: today,
+      notes: null,
+    }, ...current])
+    setMessage(`Pago de ${client.display_name} marcado. El próximo cobro quedó para el mes siguiente.`)
+    setBusy(false)
+    await refresh()
   }
 
-  async function markPaid(id: string) {
-    if (!supabase) return
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' })
-    const { error: updateError } = await supabase.from('payments').update({ paid_on: today }).eq('id', id)
-    if (updateError) setError(updateError.message)
-    else await refresh()
-  }
-
-  const nameOf = (id: string) => clients.find((client) => client.id === id)?.display_name || 'Cliente'
+  const dueClients = clients.filter((client) => feeIsDue(client.fee_due_on, today))
+  const clientDue = !trainer && feeIsDue(profile?.fee_due_on, today)
 
   return (
     <section>
       <p className="page-kicker">Cuotas</p>
       <h1 className="page-title">Cuotas</h1>
-      {trainer && (
-        <form className="card" style={{ marginTop: 16 }} onSubmit={save}>
-          <label htmlFor="payClient">Cliente</label>
-          <select id="payClient" value={clientId} onChange={(e) => setClientId(e.target.value)} required>
-            <option value="">Elegí un cliente</option>
-            {clients.map((client) => <option key={client.id} value={client.id}>{client.display_name}</option>)}
-          </select>
-          <label htmlFor="payPeriod">Período</label>
-          <input id="payPeriod" value={period} onChange={(e) => setPeriod(e.target.value)} placeholder="Diciembre" required />
-          <label htmlFor="payAmount">Monto</label>
-          <input id="payAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required />
-          <label htmlFor="payDue">Vence</label>
-          <input id="payDue" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-          <button className="btn" type="submit">Cargar cuota</button>
-        </form>
-      )}
+      <p className="page-lead">Cada cuota es de {money(FEE_AMOUNT)}. Se muestra el día del cobro.</p>
       {error && <p className="error notice">{error}</p>}
-      {items.length === 0 && <p className="empty">No hay cuotas cargadas.</p>}
+      {message && <p className="ok notice">{message}</p>}
+      {trainer && (
+        <>
+          <h2>Por cobrar</h2>
+          {dueClients.length === 0 && <p className="empty">Hoy no hay cuotas por cobrar.</p>}
+          {dueClients.map((client) => (
+            <div className="person-card" key={client.id}>
+              <span>
+                <strong>{client.display_name}</strong>
+                <span className="muted">
+                  {money(FEE_AMOUNT)} · {client.fee_due_on ? formatFeeDate(client.fee_due_on) : ''}
+                  {feeIsOverdue(client.fee_due_on, today) ? ' · vencida' : ' · hoy'}
+                </span>
+              </span>
+              <button className="btn secondary" disabled={busy} type="button" onClick={() => void collect(client)}>Marcar pago</button>
+            </div>
+          ))}
+        </>
+      )}
+      {!trainer && (
+        <div className="card" style={{ marginTop: 16 }}>
+          {clientDue && profile?.fee_due_on ? (
+            <>
+              <h2>{feeIsOverdue(profile.fee_due_on, today) ? 'Cuota vencida' : 'Cuota de hoy'}</h2>
+              <p>{money(FEE_AMOUNT)} · {formatFeeDate(profile.fee_due_on)}</p>
+            </>
+          ) : (
+            <>
+              <h2>Cuota al día</h2>
+              <p className="muted">{profile?.fee_due_on ? `Próximo cobro: ${formatFeeDate(profile.fee_due_on)}` : 'Todavía no hay una fecha de cuota.'}</p>
+            </>
+          )}
+        </div>
+      )}
+      <h2>Pagos</h2>
+      {items.length === 0 && <p className="empty">Todavía no hay pagos registrados.</p>}
       {items.map((item) => (
         <div className="person-card" key={item.id}>
           <span>
-            <strong>{trainer ? nameOf(item.client_id) : item.period_label}</strong>
-            <span className="muted">{trainer ? `${item.period_label} · ` : ''}{money(Number(item.amount))} · {item.paid_on ? `Pagó el ${item.paid_on}` : 'Pendiente'}</span>
+            <strong>{trainer ? (clients.find((client) => client.id === item.client_id)?.display_name || 'Cliente') : item.period_label}</strong>
+            <span className="muted">{trainer ? `${item.period_label} · ` : ''}{money(Number(item.amount))}{item.paid_on ? ` · pagó el ${formatFeeDate(item.paid_on)}` : ''}</span>
           </span>
-          {trainer && !item.paid_on && <button className="btn secondary" type="button" onClick={() => markPaid(item.id)}>Marcar pago</button>}
         </div>
       ))}
     </section>
@@ -745,11 +764,26 @@ export function ClientFiles({ clientId, canUpload }: { clientId: string; canUplo
 
 export function ClientAccount({ client, onSaved }: { client: Profile; onSaved: (client: Profile) => void }) {
   const [name, setName] = useState(client.display_name)
+  const [feeDate, setFeeDate] = useState(client.fee_due_on || '')
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     setName(client.display_name)
-  }, [client.display_name])
+    setFeeDate(client.fee_due_on || '')
+  }, [client.display_name, client.fee_due_on])
+
+  async function saveFee(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    const { data, error: updateError } = await supabase
+      .from('profiles')
+      .update({ fee_due_on: feeDate || null })
+      .eq('id', client.id)
+      .select('*')
+      .single()
+    if (updateError || !data) setError(updateError?.message || 'No se pudo guardar la fecha')
+    else onSaved(data as Profile)
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -784,6 +818,11 @@ export function ClientAccount({ client, onSaved }: { client: Profile; onSaved: (
         <input id="clientName" value={name} onChange={(e) => setName(e.target.value)} required />
         <button className="btn" type="submit">Guardar nombre</button>
       </form>
+      <form onSubmit={saveFee}>
+        <label htmlFor="clientFee">Fecha de cuota</label>
+        <input id="clientFee" type="date" value={feeDate} onChange={(e) => setFeeDate(e.target.value)} />
+        <button className="btn secondary" type="submit">Guardar fecha</button>
+      </form>
       <button className="btn secondary" type="button" onClick={toggle}>
         {client.active === false ? 'Reactivar acceso' : 'Pausar acceso'}
       </button>
@@ -794,13 +833,8 @@ export function ClientAccount({ client, onSaved }: { client: Profile; onSaved: (
 }
 
 export function useOpenPayments(clientId?: string) {
-  const [count, setCount] = useState(0)
-  useEffect(() => {
-    if (!supabase || !clientId) return
-    supabase.from('payments').select('id', { count: 'exact', head: true }).eq('client_id', clientId).is('paid_on', null).then(({ count: next }) => {
-      setCount(next || 0)
-    })
-  }, [clientId])
-  return count
+  const { profile } = useAuth()
+  if (!clientId || profile?.id !== clientId) return 0
+  return feeIsDue(profile.fee_due_on) ? 1 : 0
 }
 

@@ -1,12 +1,12 @@
 const PHRASES = [
-  'Hoy alcanza con hacerlo bien.',
-  'Una serie más ya cuenta.',
-  'El descanso también es parte del trabajo.',
-  'Constancia antes que apuro.',
-  'Entrená con atención, no con prisa.',
-  'Lo de hoy suma para la próxima sesión.',
-  'Buen movimiento, después la carga.',
-  'Aparecer ya es la mitad.',
+  'Una serie bien hecha.',
+  'Técnica primero.',
+  'Respirá y seguí.',
+  'El descanso también cuenta.',
+  'Constancia.',
+  'Atención en cada repetición.',
+  'Sin apuro.',
+  'Terminá lo que empezaste.',
 ]
 
 export function phraseForThisOpen() {

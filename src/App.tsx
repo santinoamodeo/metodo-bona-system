@@ -6,7 +6,8 @@ import { ClientHome, WorkoutPage } from './pages/ClientHome'
 import { LoginPage } from './pages/LoginPage'
 import { PaymentsPage, ProgressPage, ReportsPage, SurveysPage } from './pages/OpsPages'
 import { ClientDetailPage, ClientHistoryPage, WorkoutDetailPage } from './pages/HistoryPages'
-import { DaySessionPage, PlanPage } from './pages/TrainingPages'
+import { PlanPage } from './pages/PlanPage'
+import { DaySessionPage } from './pages/TrainingPages'
 import { ClientsPage, RoutinesPage, TrainerHome } from './pages/TrainerHome'
 
 function Icon({ name }: { name: 'home' | 'people' | 'routine' | 'survey' | 'history' | 'plan' | 'pay' | 'exit' }) {
