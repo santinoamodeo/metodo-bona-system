@@ -189,12 +189,13 @@ export function ClientDetailPage() {
       </section>
       <section className="card">
         <h2>Cuotas</h2>
-        {payments.length === 0 && <p className="empty">No hay cuotas cargadas.</p>}
+        {client?.fee_due_on && <p className="muted">Próximo cobro: {client.fee_due_on}</p>}
+        {payments.length === 0 && <p className="empty">No hay pagos registrados.</p>}
         {payments.map((row) => (
           <div className="person-card" key={row.id}>
             <span>
               <strong>{row.period_label}</strong>
-              <span className="muted">{row.paid_on ? `Pagó el ${row.paid_on}` : 'Pendiente'}{row.due_on ? ` · vence ${row.due_on}` : ''}</span>
+              <span className="muted">{row.paid_on ? `Pagó el ${row.paid_on}` : 'Pendiente'}{row.due_on ? ` · ${row.due_on}` : ''}</span>
             </span>
           </div>
         ))}
@@ -245,7 +246,7 @@ export function WorkoutDetailPage() {
             <div className="set-card" key={set.id}>
               <span className="set-label">Serie {set.set_number}</span>
               <p className="set-readout">
-                {set.weight_kg ?? '—'} kg · {set.reps ?? '—'} reps · {set.rir != null ? `RIR ${set.rir}` : `RPE ${set.rpe ?? '—'}`}
+                {set.weight_kg ?? '—'} kg · {set.reps ?? '—'} reps · {set.borg != null ? `Borg ${set.borg}` : set.rir != null ? `RIR ${set.rir}` : `RPE ${set.rpe ?? '—'}`}
               </p>
               {set.notes && <p className="muted">{set.notes}</p>}
             </div>
