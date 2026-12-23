@@ -104,7 +104,7 @@ export function ClientHome() {
   }, [profile])
 
   return (
-    <section>
+    <section className="client-home">
       <p className="page-kicker">Tu entrenamiento</p>
       <h1 className="page-title">Hola, {profile?.display_name}</h1>
       <Phrase />

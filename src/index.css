@@ -252,6 +252,7 @@ textarea { min-height: 92px; resize: vertical; }
   font-weight: 800;
   cursor: pointer;
   margin-top: 14px;
+  text-decoration: none;
 }
 
 .btn.secondary {
@@ -574,6 +575,40 @@ textarea::placeholder {
   color: var(--orange);
   font-weight: 700;
 }
+
+.client-home .page-kicker { margin-bottom: 10px; }
+
+.client-home .page-title { line-height: 1.15; }
+
+.client-home .phrase {
+  margin-top: 16px;
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.client-home .page-lead {
+  margin-top: 12px;
+  line-height: 1.5;
+}
+
+.client-home .notice-stack { margin-top: 18px; }
+
+.client-home .routine-card { margin-top: 28px; }
+
+.client-home .link-row {
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.client-home .card {
+  margin-top: 24px;
+  margin-bottom: 0;
+  padding: 20px;
+}
+
+.client-home .card h2 { margin-bottom: 14px; }
+
+.client-home .card .empty { margin-top: 0; }
 
 .rest-timer {
   position: sticky;
