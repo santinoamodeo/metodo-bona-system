@@ -1,12 +1,9 @@
-import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useState, type DragEvent, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { dayLabel } from '../lib/days'
 import type { DayExercise, ExerciseCategory, LibraryExercise, Profile, Routine, RoutineBlock, RoutineDay } from '../lib/types'
-
-function youtubeOk(url: string) {
-  return /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url)
-}
+import { LibrarySection } from './LibrarySection'
 
 export function PlanPage() {
   const [params] = useSearchParams()
@@ -21,10 +18,6 @@ export function PlanPage() {
   const [selectedRoutine, setSelectedRoutine] = useState('')
   const [selectedDay, setSelectedDay] = useState('')
   const [selectedBlock, setSelectedBlock] = useState('')
-  const [categoryName, setCategoryName] = useState('')
-  const [exerciseName, setExerciseName] = useState('')
-  const [exerciseCategory, setExerciseCategory] = useState('')
-  const [videoUrl, setVideoUrl] = useState('')
   const [routineName, setRoutineName] = useState('')
   const [routineClient, setRoutineClient] = useState(wantedClient)
   const [dayNumber, setDayNumber] = useState('1')
@@ -99,71 +92,6 @@ export function PlanPage() {
   useEffect(() => {
     refresh()
   }, [])
-
-  const groupedLibrary = useMemo(() => {
-    const groups = categories.map((category) => ({
-      id: category.id,
-      name: category.name,
-      items: library.filter((exercise) => exercise.category_id === category.id),
-    }))
-    const loose = library.filter((exercise) => !exercise.category_id || !categories.some((category) => category.id === exercise.category_id))
-    if (loose.length) groups.push({ id: 'none', name: 'Sin categoría', items: loose })
-    return groups
-  }, [categories, library])
-
-  async function createCategory(event: FormEvent) {
-    event.preventDefault()
-    if (!supabase) return
-    setBusy(true)
-    setError(null)
-    const { error: insertError } = await supabase.from('exercise_categories').insert({
-      name: categoryName.trim(),
-      sort_order: categories.length + 1,
-    })
-    setBusy(false)
-    if (insertError) setError(insertError.message.includes('duplicate') || insertError.message.includes('unique') ? 'Esa categoría ya existe' : insertError.message)
-    else {
-      setCategoryName('')
-      await refresh()
-    }
-  }
-
-  async function deleteCategory(category: ExerciseCategory) {
-    if (!supabase) return
-    if (library.some((exercise) => exercise.category_id === category.id)) {
-      setError('Sacá o cambiá los ejercicios de esa categoría antes de borrarla')
-      return
-    }
-    const { error: deleteError } = await supabase.from('exercise_categories').delete().eq('id', category.id)
-    if (deleteError) setError(deleteError.message)
-    else await refresh()
-  }
-
-  async function createExercise(event: FormEvent) {
-    event.preventDefault()
-    if (!supabase) return
-    const url = videoUrl.trim()
-    if (url && !youtubeOk(url)) {
-      setError('El video tiene que ser un link de YouTube')
-      return
-    }
-    setBusy(true)
-    setError(null)
-    const { error: insertError } = await supabase.from('exercise_library').insert({
-      name: exerciseName.trim(),
-      kind: 'strength',
-      category_id: exerciseCategory || null,
-      video_url: url || null,
-    })
-    setBusy(false)
-    if (insertError) setError(insertError.message)
-    else {
-      setExerciseName('')
-      setVideoUrl('')
-      setMessage('Ejercicio guardado')
-      await refresh()
-    }
-  }
 
   async function createRoutine(event: FormEvent) {
     event.preventDefault()
@@ -301,11 +229,6 @@ export function PlanPage() {
     else await refresh(selectedRoutine, selectedDay)
   }
 
-  function onLibraryDrag(event: DragEvent, exerciseId: string) {
-    event.dataTransfer.setData('text/library-id', exerciseId)
-    event.dataTransfer.effectAllowed = 'copy'
-  }
-
   function onRowDrag(event: DragEvent, rowId: string) {
     event.dataTransfer.setData('text/row-id', rowId)
     event.dataTransfer.effectAllowed = 'move'
@@ -330,53 +253,16 @@ export function PlanPage() {
       {error && <p className="error notice">{error}</p>}
 
       <div className="plan-grid">
-        <section className="card">
-          <h2>Ejercicios</h2>
-          <form onSubmit={createCategory}>
-            <label htmlFor="categoryName">Nueva categoría</label>
-            <div className="inline-add">
-              <input id="categoryName" value={categoryName} onChange={(e) => setCategoryName(e.target.value)} required />
-              <button className="btn secondary" disabled={busy} type="submit">Crear</button>
-            </div>
-          </form>
-          <form onSubmit={createExercise}>
-            <label htmlFor="exerciseName">Ejercicio</label>
-            <input id="exerciseName" value={exerciseName} onChange={(e) => setExerciseName(e.target.value)} required />
-            <label htmlFor="exerciseCategory">Categoría</label>
-            <select id="exerciseCategory" value={exerciseCategory} onChange={(e) => setExerciseCategory(e.target.value)} required>
-              <option value="">Elegí una categoría</option>
-              {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-            </select>
-            <label htmlFor="exerciseVideo">Video de YouTube</label>
-            <input id="exerciseVideo" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://youtu.be/..." />
-            <button className="btn" disabled={busy} type="submit">Guardar ejercicio</button>
-          </form>
-          {groupedLibrary.map((group) => (
-            <div className="lib-group" key={group.id}>
-              <div className="lib-head">
-                <strong>{group.name}</strong>
-                {group.id !== 'none' && (
-                  <button className="text-btn" type="button" onClick={() => void deleteCategory(categories.find((category) => category.id === group.id)!)}>Borrar</button>
-                )}
-              </div>
-              {group.items.length === 0 && <p className="muted">Sin ejercicios.</p>}
-              {group.items.map((exercise) => (
-                <div
-                  className="drag-item"
-                  key={exercise.id}
-                  draggable
-                  onDragStart={(event) => onLibraryDrag(event, exercise.id)}
-                >
-                  <span className="drag-copy">
-                    <strong>{exercise.name}</strong>
-                    {exercise.video_url && <span className="muted">Video</span>}
-                  </span>
-                  <button className="btn secondary" type="button" onClick={() => void addExercise(exercise.id)}>Sumar</button>
-                </div>
-              ))}
-            </div>
-          ))}
-        </section>
+        <LibrarySection
+          categories={categories}
+          library={library}
+          busy={busy}
+          onBusy={setBusy}
+          onError={setError}
+          onMessage={setMessage}
+          onRefresh={() => refresh()}
+          onAdd={(exerciseId) => void addExercise(exerciseId)}
+        />
 
         <section className="card">
           <h2>Sesión</h2>
