@@ -18,28 +18,35 @@ function announceDone() {
   }
 }
 
-export function RestTimer({ seconds, onDone }: { seconds: number; onDone: () => void }) {
-  const [left, setLeft] = useState(seconds)
-  const [finished, setFinished] = useState(false)
+export function RestTimer({ endsAt, onDone }: { endsAt: number; onDone: () => void }) {
+  const [now, setNow] = useState(Date.now())
+  const [announced, setAnnounced] = useState(false)
+  const left = Math.max(0, Math.ceil((endsAt - now) / 1000))
+  const finished = left <= 0
 
   useEffect(() => {
-    setLeft(seconds)
-    setFinished(false)
-  }, [seconds])
+    setAnnounced(false)
+    setNow(Date.now())
+  }, [endsAt])
 
   useEffect(() => {
-    if (finished) return
-    if (left <= 0) {
-      setFinished(true)
-      announceDone()
-      return
+    const timer = window.setInterval(() => setNow(Date.now()), 250)
+    const onVisible = () => setNow(Date.now())
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
-    const timer = window.setTimeout(() => setLeft((value) => value - 1), 1000)
-    return () => window.clearTimeout(timer)
-  }, [left, finished])
+  }, [])
 
-  const minutes = Math.floor(Math.max(left, 0) / 60)
-  const rest = String(Math.max(left, 0) % 60).padStart(2, '0')
+  useEffect(() => {
+    if (!finished || announced) return
+    setAnnounced(true)
+    announceDone()
+  }, [finished, announced])
+
+  const minutes = Math.floor(left / 60)
+  const rest = String(left % 60).padStart(2, '0')
 
   return (
     <div className="rest-timer" role="timer" aria-live="polite">

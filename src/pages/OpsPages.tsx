@@ -108,11 +108,14 @@ export function ClientProgress({ clientId }: { clientId: string }) {
   const [workouts, setWorkouts] = useState<WorkoutSummary[]>([])
   const [sets, setSets] = useState<LoggedSet[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
+    setLoaded(false)
     loadWorkouts(clientId).then(async (result) => {
       if (result.error) {
         setError(result.error)
+        setLoaded(true)
         return
       }
       const done = result.data.filter((workout) => workout.completed_at)
@@ -122,15 +125,17 @@ export function ClientProgress({ clientId }: { clientId: string }) {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'No se pudo cargar el progreso')
       }
+      setLoaded(true)
     })
   }, [clientId])
 
   return (
     <section className="card">
       <h2>Progreso</h2>
+      {!loaded && <p className="muted">Cargando progreso…</p>}
       {error && <p className="error notice">{error}</p>}
-      <p className="muted">{workouts.length} {workouts.length === 1 ? 'sesión' : 'sesiones'} · volumen {Math.round(volumeOf(sets))} kg</p>
-      {sets.length === 0 ? <p className="empty">Todavía no hay cargas para graficar.</p> : <Bars items={bestLoads(sets)} />}
+      {loaded && <p className="muted">{workouts.length} {workouts.length === 1 ? 'sesión' : 'sesiones'} · volumen {Math.round(volumeOf(sets))} kg</p>}
+      {loaded && (sets.length === 0 ? <p className="empty">Todavía no hay cargas para graficar.</p> : <Bars items={bestLoads(sets)} />)}
     </section>
   )
 }
@@ -140,12 +145,15 @@ export function ProgressPage() {
   const [workouts, setWorkouts] = useState<WorkoutSummary[]>([])
   const [sets, setSets] = useState<LoggedSet[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     if (!profile) return
+    setLoaded(false)
     loadWorkouts(profile.id).then(async (result) => {
       if (result.error) {
         setError(result.error)
+        setLoaded(true)
         return
       }
       const done = result.data.filter((workout) => workout.completed_at)
@@ -155,6 +163,7 @@ export function ProgressPage() {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'No se pudo cargar el progreso')
       }
+      setLoaded(true)
     })
   }, [profile])
 
@@ -163,16 +172,21 @@ export function ProgressPage() {
       <p className="page-kicker">Tu progreso</p>
       <h1 className="page-title">Cargas</h1>
       <p className="page-lead">Días entrenados y el peso más alto de cada ejercicio.</p>
+      {!loaded && <p className="muted">Cargando progreso…</p>}
       {error && <p className="error notice">{error}</p>}
-      <section className="card" style={{ marginTop: 16 }}>
-        <h2>{workouts.length} {workouts.length === 1 ? 'sesión' : 'sesiones'}</h2>
-        <p className="muted">Volumen total {Math.round(volumeOf(sets))} kg</p>
-        {workouts.length === 0 ? <p className="empty">Todavía no hay sesiones para graficar.</p> : <Bars items={weekCounts(workouts)} />}
-      </section>
-      <section className="card">
-        <h2>Mejor carga</h2>
-        {sets.length === 0 ? <p className="empty">Cuando guardes series, acá aparece el peso.</p> : <Bars items={bestLoads(sets)} />}
-      </section>
+      {loaded && (
+        <>
+          <section className="card" style={{ marginTop: 16 }}>
+            <h2>{workouts.length} {workouts.length === 1 ? 'sesión' : 'sesiones'}</h2>
+            <p className="muted">Volumen total {Math.round(volumeOf(sets))} kg</p>
+            {workouts.length === 0 ? <p className="empty">Todavía no hay sesiones para graficar.</p> : <Bars items={weekCounts(workouts)} />}
+          </section>
+          <section className="card">
+            <h2>Mejor carga</h2>
+            {sets.length === 0 ? <p className="empty">Cuando guardes series, acá aparece el peso.</p> : <Bars items={bestLoads(sets)} />}
+          </section>
+        </>
+      )}
     </section>
   )
 }

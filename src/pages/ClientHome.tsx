@@ -8,107 +8,123 @@ import type { Routine, RoutineAssignment, RoutineDay, RoutineExercise } from '..
 import { Phrase } from '../components/Phrase'
 import { RestTimer } from '../components/RestTimer'
 import { ClientFiles, useOpenPayments } from './OpsPages'
-import { BORG } from '../lib/borg'
+import { BorgPicker } from '../components/BorgPicker'
 
 type AssignmentView = RoutineAssignment & { routines: Routine | null }
+
+type HomeCache = {
+  items: AssignmentView[]
+  nextDay: { id: string; day_number: number; title: string | null; routine: string } | null
+  pendingSurveys: number
+  days: RoutineDay[]
+  routineName: string
+  completedDayIds: string[]
+}
 
 const FELT_OPTIONS = ['Bien', 'Cansado', 'Con molestia']
 
 export function ClientHome() {
   const { profile } = useAuth()
   const [items, setItems] = useState<AssignmentView[]>([])
-  const [nextDay, setNextDay] = useState<{ id: string; day_number: number; title: string | null; routine: string } | null>(null)
+  const [days, setDays] = useState<RoutineDay[]>([])
+  const [routineName, setRoutineName] = useState('')
+  const [completedDayIds, setCompletedDayIds] = useState<string[]>([])
+  const [nextDayId, setNextDayId] = useState<string | null>(null)
   const [pendingSurveys, setPendingSurveys] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
   const pendingPayments = useOpenPayments(profile?.id)
 
+  function applyHome(cached: HomeCache) {
+    setItems(cached.items || [])
+    setDays(cached.days || [])
+    setRoutineName(cached.routineName || cached.nextDay?.routine || '')
+    setCompletedDayIds(cached.completedDayIds || [])
+    setNextDayId(cached.nextDay?.id || cached.days?.[0]?.id || null)
+    setPendingSurveys(cached.pendingSurveys || 0)
+    setReady(true)
+  }
+
   useEffect(() => {
-    if (!supabase || !profile) return
-    const client = supabase
-    const homeKey = `home:${profile.id}`
-    if (isOffline()) {
-      cacheGet<{ items: AssignmentView[]; nextDay: typeof nextDay; pendingSurveys: number }>(homeKey).then((cached) => {
-        if (!cached) {
-          setError('Sin conexión y todavía no hay una rutina guardada en este celular.')
+    if (!profile) return
+    const clientId = profile.id
+    const homeKey = `home:${clientId}`
+    let cancelled = false
+
+    async function loadHome() {
+      const cached = await cacheGet<HomeCache>(homeKey)
+      if (cached && !cancelled) applyHome(cached)
+
+      if (!supabase || isOffline()) {
+        if (!cached && !cancelled) setError('Sin conexión y todavía no hay una rutina guardada en este celular.')
+        if (!cancelled) setReady(true)
+        return
+      }
+
+      const client = supabase
+      try {
+        const [assignmentResult, routineResult, surveyResult] = await Promise.all([
+          client.from('routine_assignments').select('*, routines(*)').eq('client_id', clientId).order('assigned_at', { ascending: false }),
+          client.from('routines').select('*').eq('client_id', clientId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+          client.from('survey_assignments').select('id', { count: 'exact', head: true }).eq('client_id', clientId).is('completed_at', null),
+        ])
+        if (assignmentResult.error || routineResult.error) {
+          throw new Error(assignmentResult.error?.message || routineResult.error?.message || 'No se pudo cargar la rutina')
+        }
+        const nextItems = (assignmentResult.data || []) as AssignmentView[]
+        const routine = routineResult.data as Routine | null
+        let nextDays: RoutineDay[] = []
+        let completed: string[] = []
+        let nextId: string | null = null
+        if (routine) {
+          const [{ data: dayData }, { data: done }] = await Promise.all([
+            client.from('routine_days').select('*').eq('routine_id', routine.id).order('day_number'),
+            client.from('workout_logs').select('day_id').eq('client_id', clientId).not('completed_at', 'is', null),
+          ])
+          nextDays = (dayData || []) as RoutineDay[]
+          completed = (done || []).map((row) => row.day_id).filter(Boolean) as string[]
+          const doneSet = new Set(completed)
+          nextId = nextDays.find((day) => !doneSet.has(day.id))?.id || nextDays[0]?.id || null
+        }
+        const nextSurveys = surveyResult.error ? 0 : surveyResult.count || 0
+        const nextDay = nextDays.find((day) => day.id === nextId)
+        const payload: HomeCache = {
+          items: nextItems,
+          days: nextDays,
+          routineName: routine?.name || '',
+          completedDayIds: completed,
+          pendingSurveys: nextSurveys,
+          nextDay: nextDay && routine ? { id: nextDay.id, day_number: nextDay.day_number, title: nextDay.title, routine: routine.name } : null,
+        }
+        if (cancelled) return
+        applyHome(payload)
+        setError(null)
+        await mergeCache(homeKey, payload, payload)
+      } catch (cause) {
+        if (cancelled) return
+        if (cached) {
+          applyHome(cached)
           return
         }
-        setItems(cached.items)
-        setNextDay(cached.nextDay)
-        setPendingSurveys(cached.pendingSurveys)
-      })
-      return
+        setError(cause instanceof Error ? cause.message : 'No se pudo cargar la rutina. Probá de nuevo cuando vuelva internet.')
+        setReady(true)
+      }
     }
 
-    client
-      .from('routine_assignments')
-      .select('*, routines(*)')
-      .eq('client_id', profile.id)
-      .order('assigned_at', { ascending: false })
-      .then(({ data, error: loadError }) => {
-        if (loadError) setError(loadError.message)
-        else {
-          const nextItems = (data || []) as AssignmentView[]
-          setItems(nextItems)
-          void mergeCache(homeKey, { items: nextItems }, { items: nextItems, nextDay: null, pendingSurveys: 0 })
-        }
-      })
-      .then(undefined, () => {
-        cacheGet<{ items: AssignmentView[]; nextDay: typeof nextDay; pendingSurveys: number }>(homeKey).then((cached) => {
-          if (cached) setItems(cached.items)
-        })
-      })
-
-    client
-      .from('routines')
-      .select('*')
-      .eq('client_id', profile.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-      .then(async ({ data: routine, error: routineError }) => {
-        if (routineError) {
-          setError(routineError.message)
-          return
-        }
-        if (!routine) return
-        const [{ data: days }, { data: done }] = await Promise.all([
-          client.from('routine_days').select('*').eq('routine_id', routine.id).order('day_number'),
-          client.from('workout_logs').select('day_id').eq('client_id', profile.id).not('completed_at', 'is', null),
-        ])
-        const completed = new Set((done || []).map((row) => row.day_id).filter(Boolean))
-        const ordered = (days || []) as RoutineDay[]
-        const upcoming = ordered.find((day) => !completed.has(day.id)) || ordered[0]
-        const next = upcoming
-          ? { id: upcoming.id, day_number: upcoming.day_number, title: upcoming.title, routine: routine.name }
-          : null
-        if (next) setNextDay(next)
-        const { count } = await client
-          .from('survey_assignments')
-          .select('id', { count: 'exact', head: true })
-          .eq('client_id', profile.id)
-          .is('completed_at', null)
-        setPendingSurveys(count || 0)
-        await mergeCache(homeKey, { nextDay: next, pendingSurveys: count || 0 }, { items: [], nextDay: next, pendingSurveys: count || 0 })
-      })
-      .then(undefined, () => {
-        cacheGet<{ items: AssignmentView[]; nextDay: typeof nextDay; pendingSurveys: number }>(homeKey).then((cached) => {
-          if (!cached) {
-            setError('No se pudo cargar la rutina. Probá de nuevo cuando vuelva internet.')
-            return
-          }
-          setItems(cached.items)
-          setNextDay(cached.nextDay)
-          setPendingSurveys(cached.pendingSurveys)
-        })
-      })
+    void loadHome()
+    return () => {
+      cancelled = true
+    }
   }, [profile])
+
+  const completed = new Set(completedDayIds)
 
   return (
     <section className="client-home">
       <p className="page-kicker">Tu entrenamiento</p>
       <h1 className="page-title">Hola, {profile?.display_name}</h1>
       <Phrase />
-      <p className="page-lead">Abrí la rutina y anotá cada serie con el pulgar.</p>
+      <p className="page-lead">Elegí el día y anotá cada serie con el pulgar.</p>
       {(pendingPayments > 0 || pendingSurveys > 0) && (
         <div className="notice-stack">
           {pendingPayments > 0 && <Link className="notice-pill" to="/pagos">Tenés la cuota para pagar</Link>}
@@ -116,17 +132,21 @@ export function ClientHome() {
         </div>
       )}
       {error && <p className="error notice">{error}</p>}
-      {nextDay && (
-        <Link className="routine-card session-card" to={`/dia/${nextDay.id}`}>
+      {!ready && <p className="muted">Cargando tu rutina…</p>}
+      {ready && routineName && <p className="muted routine-name">{routineName}</p>}
+      {ready && days.map((day) => (
+        <Link key={day.id} className={day.id === nextDayId ? 'routine-card session-card' : 'routine-card'} to={`/dia/${day.id}`}>
           <span>
-            <strong>{nextDay.routine}</strong>
-            <span className="muted">{dayLabel(nextDay)} · próxima sesión</span>
+            <strong>{dayLabel(day)}</strong>
+            <span className="muted">
+              {completed.has(day.id) ? 'Ya lo hiciste · podés repetirlo' : day.id === nextDayId ? 'Próximo día sugerido' : 'Tocá para entrenar'}
+            </span>
           </span>
-          <span className="go">Empezar</span>
+          <span className="go">{completed.has(day.id) ? 'Repetir' : 'Hacer'}</span>
         </Link>
-      )}
-      {items.length === 0 && !nextDay && <p className="empty">Todavía no tenés una rutina asignada.</p>}
-      {items.map((item) => (
+      ))}
+      {ready && days.length === 0 && items.length === 0 && !error && <p className="empty">Todavía no tenés una rutina asignada.</p>}
+      {ready && items.map((item) => (
         <Link key={item.id} className="routine-card" to={`/rutina/${item.id}`}>
           <span>
             <strong>{item.routines?.name || 'Rutina'}</strong>
@@ -166,9 +186,9 @@ export function WorkoutPage() {
   const [loaded, setLoaded] = useState(false)
   const [needsWellness, setNeedsWellness] = useState(false)
   const [workoutId, setWorkoutId] = useState<string | null>(null)
-  const [restLeft, setRestLeft] = useState<number | null>(null)
+  const [restEndsAt, setRestEndsAt] = useState<number | null>(null)
   const [manualRest, setManualRest] = useState('90')
-  const stopRest = useCallback(() => setRestLeft(null), [])
+  const stopRest = useCallback(() => setRestEndsAt(null), [])
   const [scores, setScores] = useState<{ sleep: number | null; stress: number | null; fatigue: number | null; soreness: number | null }>({
     sleep: null,
     stress: null,
@@ -433,12 +453,15 @@ export function WorkoutPage() {
       <Link className="back" to="/">← Tus rutinas</Link>
       <p className="page-kicker">Rutina</p>
       <h1 className="page-title">{routine?.name || 'Rutina'}</h1>
-      {restLeft !== null && <RestTimer seconds={restLeft} onDone={stopRest} />}
+      {restEndsAt !== null && <RestTimer endsAt={restEndsAt} onDone={stopRest} />}
       <div className="manual-timer">
         <label htmlFor="legacyRest">Descanso manual, en segundos</label>
         <div className="inline-add">
           <input id="legacyRest" inputMode="numeric" value={manualRest} onChange={(e) => setManualRest(e.target.value)} />
-          <button className="btn secondary" type="button" onClick={() => setRestLeft(Math.max(1, Number(manualRest) || 0))}>Iniciar</button>
+          <button className="btn secondary" type="button" onClick={() => {
+            const seconds = Number(manualRest) || 0
+            if (seconds > 0) setRestEndsAt(Date.now() + seconds * 1000)
+          }}>Iniciar</button>
         </div>
       </div>
       {!loaded && <p className="page-lead">Cargando rutina…</p>}
@@ -472,18 +495,8 @@ export function WorkoutPage() {
                     onChange={(e) => updateSet(exercise.id, index, { reps: e.target.value })}
                   />
                 </div>
-                <div className="borg-field">
-                  <label htmlFor={`${exercise.id}-${index}-borg`}>Borg</label>
-                  <select
-                    id={`${exercise.id}-${index}-borg`}
-                    value={set.borg}
-                    onChange={(e) => updateSet(exercise.id, index, { borg: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    {BORG.map((item) => <option key={item.value} value={item.value}>{item.value} · {item.label}</option>)}
-                  </select>
-                </div>
               </div>
+              <BorgPicker name={`Borg serie ${index + 1}`} value={set.borg} onChange={(borg) => updateSet(exercise.id, index, { borg })} />
               <input
                 className="set-note"
                 placeholder="Nota de la serie"
@@ -491,7 +504,7 @@ export function WorkoutPage() {
                 onChange={(e) => updateSet(exercise.id, index, { notes: e.target.value })}
               />
               {(exercise.rest_seconds ?? 90) > 0 && (
-                <button className="btn secondary" type="button" onClick={() => setRestLeft(exercise.rest_seconds ?? 90)}>
+                <button className="btn secondary" type="button" onClick={() => setRestEndsAt(Date.now() + (exercise.rest_seconds ?? 90) * 1000)}>
                   Terminé la serie · descanso {exercise.rest_seconds ?? 90}s
                 </button>
               )}

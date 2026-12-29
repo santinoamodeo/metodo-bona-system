@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { BorgPicker } from '../components/BorgPicker'
 import { RestTimer } from '../components/RestTimer'
+import { YoutubePreview } from '../components/YoutubePreview'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { dayLabel } from '../lib/days'
 import { enqueue, flushQueue, isOffline, readDraft, readSessionCache, saveDraft, saveSessionCache } from '../lib/offline'
-import { BORG } from '../lib/borg'
+import { youtubeWatchUrl } from '../lib/youtube'
 import type { DayExercise, Routine, RoutineBlock, RoutineDay } from '../lib/types'
 
 const WELLNESS = [
@@ -36,8 +38,13 @@ export function DaySessionPage() {
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [restLeft, setRestLeft] = useState<number | null>(null)
-  const stopRest = useCallback(() => setRestLeft(null), [])
+  const [restEndsAt, setRestEndsAt] = useState<number | null>(null)
+  const [openVideoId, setOpenVideoId] = useState<string | null>(null)
+  const stopRest = useCallback(() => setRestEndsAt(null), [])
+  const startRest = useCallback((seconds: number) => {
+    if (seconds <= 0) return
+    setRestEndsAt(Date.now() + seconds * 1000)
+  }, [])
 
   useEffect(() => {
     if (!dayId || !profile) return
@@ -259,6 +266,14 @@ export function DaySessionPage() {
   }
 
   if (!ready && !error) return <p className="page-lead">Cargando sesión…</p>
+  if (!ready && error) {
+    return (
+      <section>
+        <Link className="back" to="/">← Inicio</Link>
+        <p className="error notice">{error}</p>
+      </section>
+    )
+  }
 
   if (needsWellness) {
     return (
@@ -295,12 +310,12 @@ export function DaySessionPage() {
       <Link className="back" to="/">← Inicio</Link>
       <p className="page-kicker">{routine?.name || 'Rutina'} · {day ? dayLabel(day) : 'Día'}</p>
       <h1 className="page-title">{day?.title || 'Sesión'}</h1>
-      {restLeft !== null && <RestTimer seconds={restLeft} onDone={stopRest} />}
+      {restEndsAt !== null && <RestTimer endsAt={restEndsAt} onDone={stopRest} />}
       <div className="manual-timer">
         <label htmlFor="manualRest">Descanso manual, en segundos</label>
         <div className="inline-add">
           <input id="manualRest" inputMode="numeric" value={manualRest} onChange={(e) => setManualRest(e.target.value)} />
-          <button className="btn secondary" type="button" onClick={() => setRestLeft(Math.max(1, Number(manualRest) || 0))}>Iniciar</button>
+          <button className="btn secondary" type="button" onClick={() => startRest(Number(manualRest) || 0)}>Iniciar</button>
         </div>
       </div>
       {exercises.length === 0 && <p className="empty">Este día todavía no tiene ejercicios.</p>}
@@ -317,39 +332,48 @@ export function DaySessionPage() {
                 <section className="card exercise-block" key={exercise.id}>
                   <div className="exercise-head">
                     <h2>{library?.name || 'Ejercicio'}</h2>
-                    <span className="muted">{exercise.target_sets || 1} × {exercise.target_reps || 'libre'}{exercise.target_detail ? ` · ${exercise.target_detail}` : ''}</span>
+                    <span className="muted">
+                      {exercise.target_sets || 1} × {exercise.target_reps || 'libre'}
+                      {exercise.target_rir != null ? ` · RIR ${exercise.target_rir}` : ''}
+                      {exercise.target_detail ? ` · ${exercise.target_detail}` : ''}
+                    </span>
                   </div>
                   {library?.description && <p className="muted">{library.description}</p>}
-                  {library?.video_url && <p><a href={library.video_url} target="_blank" rel="noreferrer">Ver video</a></p>}
+                  {library?.video_url && (
+                    <div className="video-actions">
+                      <a className="btn" href={youtubeWatchUrl(library.video_url)} target="_blank" rel="noreferrer">Ver video en YouTube</a>
+                      <button className="btn secondary" type="button" onClick={() => setOpenVideoId((current) => current === exercise.id ? null : exercise.id)}>
+                        {openVideoId === exercise.id ? 'Cerrar video' : 'Ver acá'}
+                      </button>
+                    </div>
+                  )}
+                  {openVideoId === exercise.id && library?.video_url && <YoutubePreview url={library.video_url} title={library.name} />}
                   {exercise.notes && <p className="muted">{exercise.notes}</p>}
-                  {(drafts[exercise.id] || []).map((set, index) => (
-                    <div className="set-card" key={index}>
+                  {(drafts[exercise.id] || []).map((set, index) => {
+                    const filled = Boolean(set.load || set.reps || set.effort)
+                    return (
+                    <div className={filled ? 'set-card done' : 'set-card'} key={index}>
                       <span className="set-label">Serie {index + 1}</span>
                       <div className="set-grid">
                         <div>
-                          <label>Kg</label>
-                          <input inputMode="decimal" value={set.load} onChange={(e) => updateSet(exercise.id, index, { load: e.target.value })} />
+                          <label htmlFor={`${exercise.id}-${index}-kg`}>Kg</label>
+                          <input id={`${exercise.id}-${index}-kg`} inputMode="decimal" value={set.load} onChange={(e) => updateSet(exercise.id, index, { load: e.target.value })} />
                         </div>
                         <div>
-                          <label>Reps</label>
-                          <input inputMode="numeric" value={set.reps} onChange={(e) => updateSet(exercise.id, index, { reps: e.target.value })} />
-                        </div>
-                        <div className="borg-field">
-                          <label>Borg</label>
-                          <select value={set.effort} onChange={(e) => updateSet(exercise.id, index, { effort: e.target.value })}>
-                            <option value="">Elegí del 0 al 10</option>
-                            {BORG.map((item) => <option key={item.value} value={item.value}>{item.value} · {item.label}</option>)}
-                          </select>
+                          <label htmlFor={`${exercise.id}-${index}-reps`}>Reps</label>
+                          <input id={`${exercise.id}-${index}-reps`} inputMode="numeric" value={set.reps} onChange={(e) => updateSet(exercise.id, index, { reps: e.target.value })} />
                         </div>
                       </div>
+                      <BorgPicker name={`Borg serie ${index + 1}`} value={set.effort} onChange={(effort) => updateSet(exercise.id, index, { effort })} />
                       <input className="set-note" placeholder="Nota de la serie" value={set.notes} onChange={(e) => updateSet(exercise.id, index, { notes: e.target.value })} />
                       {(exercise.rest_seconds ?? 90) > 0 && (
-                        <button className="btn secondary" type="button" onClick={() => setRestLeft(exercise.rest_seconds ?? 90)}>
+                        <button className="btn secondary" type="button" onClick={() => startRest(exercise.rest_seconds ?? 90)}>
                           Terminé la serie · descanso {exercise.rest_seconds ?? 90}s
                         </button>
                       )}
                     </div>
-                  ))}
+                    )
+                  })}
                 </section>
               )
             })}

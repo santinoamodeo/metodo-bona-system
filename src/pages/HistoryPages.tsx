@@ -32,13 +32,14 @@ type PaymentRow = {
 
 function WorkoutCard({ workout, showClient }: { workout: WorkoutSummary; showClient?: boolean }) {
   return (
-    <Link className="routine-card" to={`/historial/${workout.id}`}>
+    <Link className="routine-card history-card" to={`/historial/${workout.id}`}>
       <span>
         <strong>{workoutTitle(workout)}</strong>
         <span className="muted">
           {showClient ? `${workout.profiles?.display_name || 'Cliente'} · ` : ''}
           {formatWhen(workout.performed_at)}
           {workout.felt ? ` · ${workout.felt}` : ''}
+          {workout.completed_at ? '' : ' · En curso'}
         </span>
       </span>
       <span className="go">Ver</span>
@@ -213,13 +214,16 @@ export function WorkoutDetailPage() {
   const [workout, setWorkout] = useState<WorkoutSummary | null>(null)
   const [sets, setSets] = useState<LoggedSet[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     if (!workoutId) return
+    setLoaded(false)
     loadWorkout(workoutId).then((result) => {
       setWorkout(result.workout)
       setSets(result.sets)
       setError(result.error)
+      setLoaded(true)
     })
   }, [workoutId])
 
@@ -230,11 +234,13 @@ export function WorkoutDetailPage() {
       <Link className="back" to={backTo}>← Volver</Link>
       <p className="page-kicker">Entrenamiento</p>
       <h1 className="page-title">{workout ? workoutTitle(workout) : 'Sesión'}</h1>
+      {!loaded && <p className="muted">Cargando entrenamiento…</p>}
       {workout && (
         <p className="page-lead">
           {profile?.role === 'trainer' ? `${workout.profiles?.display_name || 'Cliente'} · ` : ''}
           {formatWhen(workout.performed_at)}
           {workout.felt ? ` · ${workout.felt}` : ''}
+          {workout.completed_at ? '' : ' · En curso'}
         </p>
       )}
       {workout?.notes && <p className="page-lead">{workout.notes}</p>}
@@ -246,14 +252,16 @@ export function WorkoutDetailPage() {
             <div className="set-card" key={set.id}>
               <span className="set-label">Serie {set.set_number}</span>
               <p className="set-readout">
-                {set.weight_kg ?? '—'} kg · {set.reps ?? '—'} reps · {set.borg != null ? `Borg ${set.borg}` : set.rir != null ? `RIR ${set.rir}` : `RPE ${set.rpe ?? '—'}`}
+                <strong>{set.weight_kg ?? '—'} kg</strong>
+                <span>{set.reps ?? '—'} reps</span>
+                <span>{set.borg != null ? `Borg ${set.borg}` : set.rir != null ? `RIR ${set.rir}` : `RPE ${set.rpe ?? '—'}`}</span>
               </p>
               {set.notes && <p className="muted">{set.notes}</p>}
             </div>
           ))}
         </section>
       ))}
-      {workout && sets.length === 0 && !error && <p className="empty">Esta sesión no tiene series.</p>}
+      {loaded && workout && sets.length === 0 && !error && <p className="empty">Esta sesión no tiene series.</p>}
     </section>
   )
 }

@@ -426,8 +426,56 @@ textarea { min-height: 92px; resize: vertical; }
 
 .set-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.set-grid input {
+  min-height: 52px;
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+
+.set-card.done {
+  border: 1px solid rgba(255, 108, 18, 0.45);
+}
+
+.video-actions {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.borg-picker { margin-top: 10px; }
+
+.borg-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.borg-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.borg-chip {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.borg-chip.on {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: var(--on-orange);
 }
 
 .set-grid label {
@@ -438,9 +486,14 @@ textarea { min-height: 92px; resize: vertical; }
 .set-note { margin-top: 8px; }
 
 .set-readout {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
   margin: 0;
   font-weight: 700;
 }
+
+.history-card .muted { display: block; margin-top: 4px; }
 
 .chips {
   display: flex;
@@ -593,7 +646,14 @@ textarea::placeholder {
 
 .client-home .notice-stack { margin-top: 18px; }
 
-.client-home .routine-card { margin-top: 28px; }
+.client-home .routine-name {
+  margin: 22px 0 0;
+  font-weight: 700;
+}
+
+.client-home .routine-card { margin-top: 12px; }
+
+.client-home .routine-name + .routine-card { margin-top: 14px; }
 
 .client-home .link-row {
   gap: 12px;
@@ -644,10 +704,16 @@ textarea::placeholder {
 
 .bar-row {
   display: grid;
-  grid-template-columns: 72px 1fr 42px;
+  grid-template-columns: minmax(72px, 38%) 1fr 42px;
   gap: 8px;
   align-items: center;
   font-size: 0.86rem;
+}
+
+.bar-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bar-track {
