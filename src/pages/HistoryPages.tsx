@@ -144,7 +144,7 @@ export function ClientDetailPage() {
             </span>
           </div>
         ))}
-        <Link className="btn secondary" to="/plan">Editar rutina</Link>
+        <Link className="btn secondary" to={clientId ? `/plan?cliente=${clientId}` : '/plan'}>Editar rutina</Link>
       </section>
       {previousRoutines.length > 0 && (
         <section className="card">

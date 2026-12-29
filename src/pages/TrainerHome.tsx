@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { copyRoutine } from '../lib/routines'
 import type { Profile, Routine, RoutineAssignment } from '../lib/types'
 import { Phrase } from '../components/Phrase'
 import { FEE_AMOUNT, feeIsDue, feeIsOverdue, formatFeeDate, markFeePaid, money, todayMendoza } from '../lib/fees'
@@ -114,7 +115,7 @@ export function TrainerHome() {
           <Link className="btn" to="/plan">Armar rutina por días</Link>
           <Link className="btn secondary" to="/reportes">Reportes</Link>
           <Link className="btn secondary" to="/pagos">Cuotas</Link>
-          <Link className="btn secondary" to="/rutinas">Rutinas anteriores</Link>
+          <Link className="btn secondary" to="/rutinas">Plantillas</Link>
         </div>
       </section>
       <section>
@@ -369,21 +370,21 @@ export function ClientsPage() {
   )
 }
 
-type DraftExercise = { name: string; target_sets: number; target_reps: string }
-
 export function RoutinesPage() {
+  const navigate = useNavigate()
   const [routines, setRoutines] = useState<Routine[]>([])
   const [clients, setClients] = useState<Profile[]>([])
   const [name, setName] = useState('')
-  const [exercises, setExercises] = useState<DraftExercise[]>([{ name: '', target_sets: 3, target_reps: '10' }])
   const [assignRoutine, setAssignRoutine] = useState('')
   const [assignClient, setAssignClient] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
 
   async function refresh() {
     if (!supabase) return
+    setLoading(true)
     const [r, c] = await Promise.all([
       supabase.from('routines').select('*').is('client_id', null).order('created_at', { ascending: false }),
       supabase.from('profiles').select('*').eq('role', 'client').order('display_name'),
@@ -391,13 +392,14 @@ export function RoutinesPage() {
     if (r.error || c.error) setError(r.error?.message || c.error?.message || 'Error')
     setRoutines((r.data || []) as Routine[])
     setClients((c.data || []) as Profile[])
+    setLoading(false)
   }
 
   useEffect(() => {
     refresh()
   }, [])
 
-  async function createRoutine(event: FormEvent) {
+  async function createTemplate(event: FormEvent) {
     event.preventDefault()
     if (!supabase) return
     setBusy(true)
@@ -412,33 +414,17 @@ export function RoutinesPage() {
     }
     const { data: routine, error: routineError } = await supabase
       .from('routines')
-      .insert({ name: name.trim(), created_by: trainerId })
+      .insert({ name: name.trim(), created_by: trainerId, client_id: null })
       .select('*')
       .single()
-    if (routineError || !routine) {
-      setBusy(false)
-      setError(routineError?.message || 'No se pudo crear la rutina')
-      return
-    }
-    const rows = exercises
-      .filter((ex) => ex.name.trim())
-      .map((ex, index) => ({
-        routine_id: routine.id,
-        name: ex.name.trim(),
-        target_sets: Number(ex.target_sets),
-        target_reps: ex.target_reps.trim(),
-        sort_order: index,
-      }))
-    const { error: exError } = await supabase.from('routine_exercises').insert(rows)
     setBusy(false)
-    if (exError) {
-      setError(exError.message)
+    if (routineError || !routine) {
+      setError(routineError?.message || 'No se pudo crear la plantilla')
       return
     }
-    setMessage(`Rutina "${routine.name}" creada`)
     setName('')
-    setExercises([{ name: '', target_sets: 3, target_reps: '10' }])
-    await refresh()
+    setMessage('Plantilla creada. Armala por días y bloques.')
+    navigate(`/plan?plantilla=${routine.id}`)
   }
 
   async function assign(event: FormEvent) {
@@ -447,108 +433,72 @@ export function RoutinesPage() {
     setBusy(true)
     setError(null)
     setMessage(null)
-    const { error: assignError } = await supabase.from('routine_assignments').insert({
-      routine_id: assignRoutine,
-      client_id: assignClient,
-    })
-    setBusy(false)
-    if (assignError) {
-      setError(assignError.message.includes('duplicate') ? 'Esa rutina ya está asignada a ese cliente' : assignError.message)
+    const { data: userData } = await supabase.auth.getUser()
+    const trainerId = userData.user?.id
+    if (!trainerId) {
+      setBusy(false)
+      setError('Sesión vencida')
       return
     }
-    setMessage('Rutina asignada')
+    const template = routines.find((routine) => routine.id === assignRoutine)
+    const result = await copyRoutine(supabase, assignRoutine, {
+      name: template?.name || 'Rutina',
+      clientId: assignClient,
+      trainerId,
+    })
+    setBusy(false)
+    if (result.error || !result.routine) {
+      setError(result.error || 'No se pudo asignar la plantilla')
+      return
+    }
+    setMessage('Plantilla copiada al alumno. Después la podés ajustar.')
+    navigate(`/plan?cliente=${assignClient}`)
   }
 
   return (
     <>
       <p className="page-kicker">Plan</p>
-      <h1 className="page-title">Rutinas</h1>
+      <h1 className="page-title">Plantillas</h1>
+      <p className="page-lead">Armá una rutina genérica y copiala a un alumno. Después se ajusta en su plan.</p>
+      {loading && <p className="muted">Cargando plantillas…</p>}
       <section className="card" style={{ marginTop: 16 }}>
-        <h2>Nueva rutina</h2>
-        <form onSubmit={createRoutine}>
+        <h2>Nueva plantilla</h2>
+        <form onSubmit={createTemplate}>
           <label htmlFor="routineName">Nombre</label>
           <input id="routineName" value={name} onChange={(e) => setName(e.target.value)} required />
-          {exercises.map((exercise, index) => (
-            <div className="exercise-block" key={index}>
-              <label>Ejercicio {index + 1}</label>
-              <input
-                value={exercise.name}
-                placeholder="Nombre del ejercicio"
-                onChange={(e) => {
-                  const next = [...exercises]
-                  next[index] = { ...exercise, name: e.target.value }
-                  setExercises(next)
-                }}
-                required
-              />
-              <div className="row">
-                <div>
-                  <label>Series</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={exercise.target_sets}
-                    onChange={(e) => {
-                      const next = [...exercises]
-                      next[index] = { ...exercise, target_sets: Number(e.target.value) }
-                      setExercises(next)
-                    }}
-                  />
-                </div>
-                <div>
-                  <label>Reps objetivo</label>
-                  <input
-                    value={exercise.target_reps}
-                    onChange={(e) => {
-                      const next = [...exercises]
-                      next[index] = { ...exercise, target_reps: e.target.value }
-                      setExercises(next)
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-          <button
-            className="btn secondary"
-            type="button"
-            onClick={() => setExercises([...exercises, { name: '', target_sets: 3, target_reps: '10' }])}
-          >
-            Agregar ejercicio
-          </button>
-          <button className="btn" disabled={busy} type="submit">Guardar rutina</button>
+          <button className="btn" disabled={busy} type="submit">Crear y armar</button>
         </form>
       </section>
       <section className="card">
-        <h2>Asignar a un cliente</h2>
+        <h2>Asignar a un alumno</h2>
         <form onSubmit={assign}>
-          <label htmlFor="assignRoutine">Rutina</label>
+          <label htmlFor="assignRoutine">Plantilla</label>
           <select id="assignRoutine" value={assignRoutine} onChange={(e) => setAssignRoutine(e.target.value)} required>
-            <option value="">Elegí una rutina</option>
+            <option value="">Elegí una plantilla</option>
             {routines.map((routine) => (
               <option key={routine.id} value={routine.id}>{routine.name}</option>
             ))}
           </select>
-          <label htmlFor="assignClient">Cliente</label>
+          <label htmlFor="assignClient">Alumno</label>
           <select id="assignClient" value={assignClient} onChange={(e) => setAssignClient(e.target.value)} required>
-            <option value="">Elegí un cliente</option>
+            <option value="">Elegí un alumno</option>
             {clients.map((client) => (
               <option key={client.id} value={client.id}>{client.display_name}</option>
             ))}
           </select>
-          <button className="btn" disabled={busy || routines.length === 0 || clients.length === 0} type="submit">Asignar</button>
+          <button className="btn" disabled={busy || routines.length === 0 || clients.length === 0} type="submit">Copiar al alumno</button>
         </form>
         {message && <p className="ok notice">{message}</p>}
         {error && <p className="error notice">{error}</p>}
       </section>
       <section>
         <h2>Guardadas</h2>
-        {routines.length === 0 && <p className="empty">Todavía no hay rutinas.</p>}
+        {!loading && routines.length === 0 && <p className="empty">Todavía no hay plantillas por días.</p>}
         {routines.map((routine) => (
-          <div key={routine.id} className="routine-card">
+          <button key={routine.id} className="routine-card" type="button" onClick={() => navigate(`/plan?plantilla=${routine.id}`)}>
             <strong>{routine.name}</strong>
-          </div>
+            <span className="go">Editar</span>
+          </button>
         ))}
       </section>
     </>

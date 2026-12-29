@@ -65,6 +65,7 @@ export type DayExercise = {
   effort: EffortKind
   notes: string | null
   rest_seconds: number
+  target_rir?: number | null
   group_key: string | null
   group_kind: 'superset' | 'circuit' | null
   exercise_library: LibraryExercise | null

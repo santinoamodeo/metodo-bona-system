@@ -853,6 +853,26 @@ button.person-card {
 
 .video-box .btn { margin-top: 10px; }
 
+.copy-box { margin-top: 16px; }
+
+.reorder-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.reorder-row .btn {
+  margin-top: 0;
+  min-height: 44px;
+}
+
+button.routine-card {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
 .routine-block.on { border-color: var(--orange); }
 
 .plan-exercise label,

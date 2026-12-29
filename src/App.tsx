@@ -105,7 +105,7 @@ function Shell() {
           <NavLink to="/" end><Icon name="home" />Inicio</NavLink>
           {isTrainer && <NavLink to="/clientes"><Icon name="people" />Clientes</NavLink>}
           {isTrainer && <NavLink to="/plan"><Icon name="plan" />Plan</NavLink>}
-          {isTrainer && <NavLink className="nav-extra" to="/rutinas"><Icon name="routine" />Rutinas</NavLink>}
+          {isTrainer && <NavLink className="nav-extra" to="/rutinas"><Icon name="routine" />Plantillas</NavLink>}
           {!isTrainer && <NavLink to="/historial"><Icon name="history" />Historial</NavLink>}
           {!isTrainer && <NavLink to="/progreso"><Icon name="routine" />Progreso</NavLink>}
           {isTrainer && <NavLink className="nav-extra" to="/reportes"><Icon name="history" />Reportes</NavLink>}
