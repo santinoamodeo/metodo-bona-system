@@ -296,6 +296,7 @@ export function SurveysPage() {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   async function refresh() {
     if (!supabase) return
@@ -320,6 +321,7 @@ export function SurveysPage() {
       const { data } = await supabase.from('profiles').select('*').eq('role', 'client').order('display_name')
       setClients((data || []) as Profile[])
     }
+    setLoaded(true)
   }
 
   useEffect(() => {
@@ -510,7 +512,8 @@ export function SurveysPage() {
           </section>
           <section>
             <h2>Asignadas</h2>
-            {assignments.length === 0 && <p className="empty">Todavía no hay encuestas asignadas.</p>}
+            {!loaded && <p className="muted">Cargando encuestas…</p>}
+            {loaded && assignments.length === 0 && <p className="empty">Todavía no hay encuestas asignadas.</p>}
             {assignments.map((assignment) => (
               <div className="person-card" key={assignment.id}>
                 <span>
@@ -524,7 +527,8 @@ export function SurveysPage() {
       )}
       {!trainer && !openAssignment && (
         <section style={{ marginTop: 16 }}>
-          {pending.length === 0 && <p className="empty">No tenés encuestas pendientes.</p>}
+          {!loaded && <p className="muted">Cargando encuestas…</p>}
+          {loaded && pending.length === 0 && <p className="empty">No tenés encuestas pendientes.</p>}
           {pending.map((assignment) => (
             <button className="person-card" type="button" key={assignment.id} onClick={() => void openSurvey(assignment)}>
               <span>
@@ -590,6 +594,7 @@ export function PaymentsPage() {
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const today = todayMendoza()
 
   async function refresh() {
@@ -603,6 +608,7 @@ export function PaymentsPage() {
       if (people.error) setError(people.error.message)
       else setClients((people.data || []) as Profile[])
     }
+    setLoaded(true)
   }
 
   useEffect(() => {
@@ -648,7 +654,8 @@ export function PaymentsPage() {
       {trainer && (
         <>
           <h2>Por cobrar</h2>
-          {dueClients.length === 0 && <p className="empty">Hoy no hay cuotas por cobrar.</p>}
+          {!loaded && <p className="muted">Cargando cuotas…</p>}
+          {loaded && dueClients.length === 0 && <p className="empty">Hoy no hay cuotas por cobrar.</p>}
           {dueClients.map((client) => (
             <div className="person-card" key={client.id}>
               <span>
@@ -679,7 +686,8 @@ export function PaymentsPage() {
         </div>
       )}
       <h2>Pagos</h2>
-      {items.length === 0 && <p className="empty">Todavía no hay pagos registrados.</p>}
+      {!loaded && <p className="muted">Cargando pagos…</p>}
+      {loaded && items.length === 0 && <p className="empty">Todavía no hay pagos registrados.</p>}
       {items.map((item) => (
         <div className="person-card" key={item.id}>
           <span>
@@ -698,12 +706,14 @@ export function ClientFiles({ clientId, canUpload }: { clientId: string; canUplo
   const [kind, setKind] = useState<'evaluacion' | 'reevaluacion'>('evaluacion')
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   async function refresh() {
     if (!supabase) return
     const { data, error: loadError } = await supabase.from('evaluation_files').select('*').eq('client_id', clientId).order('created_at', { ascending: false })
     if (loadError) setError(loadError.message)
     else setItems((data || []) as Evaluation[])
+    setLoaded(true)
   }
 
   useEffect(() => {
@@ -762,7 +772,8 @@ export function ClientFiles({ clientId, canUpload }: { clientId: string; canUplo
         </form>
       )}
       {error && <p className="error notice">{error}</p>}
-      {items.length === 0 && <p className="empty">Todavía no hay evaluaciones.</p>}
+      {!loaded && <p className="muted">Cargando evaluaciones…</p>}
+      {loaded && items.length === 0 && <p className="empty">Todavía no hay evaluaciones.</p>}
       {items.map((item) => (
         <button className="person-card" type="button" key={item.id} onClick={() => openFile(item.storage_path)}>
           <span>

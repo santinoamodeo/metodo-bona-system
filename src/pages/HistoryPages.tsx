@@ -96,10 +96,12 @@ export function ClientDetailPage() {
   const [surveys, setSurveys] = useState<SurveyRow[]>([])
   const [payments, setPayments] = useState<PaymentRow[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     if (!supabase || !clientId) return
     const db = supabase
+    setLoaded(false)
     Promise.all([
       db.from('profiles').select('*').eq('id', clientId).eq('role', 'client').maybeSingle(),
       db.from('routines').select('*').eq('client_id', clientId).order('created_at', { ascending: false }),
@@ -123,6 +125,7 @@ export function ClientDetailPage() {
       setWellness((wellnessResult.data || []) as WellnessRow[])
       setSurveys((surveyResult.error ? [] : surveyResult.data || []) as unknown as SurveyRow[])
       setPayments((paymentResult.data || []) as PaymentRow[])
+      setLoaded(true)
     })
   }, [clientId])
 
@@ -133,10 +136,11 @@ export function ClientDetailPage() {
       <h1 className="page-title">{client?.display_name || 'Cliente'}</h1>
       {client && <p className="page-lead">@{client.username}{client.active === false ? ' · pausado' : ''}</p>}
       {error && <p className="error notice">{error}</p>}
+      {!loaded && <p className="muted">Cargando alumno…</p>}
       {client && <ClientAccount client={client} onSaved={setClient} />}
       <section className="card">
         <h2>Rutina actual</h2>
-        {!routine && <p className="empty">Todavía no tiene una rutina por días.</p>}
+        {loaded && !routine && <p className="empty">Todavía no tiene una rutina por días.</p>}
         {routine && <p className="muted">{routine.name}</p>}
         {days.map((day) => (
           <div className="person-card" key={day.id}>
@@ -165,7 +169,7 @@ export function ClientDetailPage() {
       <section className="card">
         <h2>Wellness</h2>
         <p className="muted">1 es mejor y 7 es peor.</p>
-        {wellness.length === 0 && <p className="empty">Todavía no hay registros de Wellness.</p>}
+        {loaded && wellness.length === 0 && <p className="empty">Todavía no hay registros de Wellness.</p>}
         {wellness.map((row) => (
           <div className="person-card" key={row.id}>
             <span>
@@ -177,7 +181,7 @@ export function ClientDetailPage() {
       </section>
       <section className="card">
         <h2>Encuestas</h2>
-        {surveys.length === 0 && <p className="empty">No tiene encuestas asignadas.</p>}
+        {loaded && surveys.length === 0 && <p className="empty">No tiene encuestas asignadas.</p>}
         {surveys.map((row) => (
           <div className="person-card" key={row.id}>
             <span>
@@ -191,7 +195,7 @@ export function ClientDetailPage() {
       <section className="card">
         <h2>Cuotas</h2>
         {client?.fee_due_on && <p className="muted">Próximo cobro: {client.fee_due_on}</p>}
-        {payments.length === 0 && <p className="empty">No hay pagos registrados.</p>}
+        {loaded && payments.length === 0 && <p className="empty">No hay pagos registrados.</p>}
         {payments.map((row) => (
           <div className="person-card" key={row.id}>
             <span>

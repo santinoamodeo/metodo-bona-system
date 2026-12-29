@@ -2,20 +2,21 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { copyRoutine } from '../lib/routines'
-import type { Profile, Routine, RoutineAssignment } from '../lib/types'
+import type { Profile, Routine } from '../lib/types'
 import { Phrase } from '../components/Phrase'
 import { FEE_AMOUNT, feeIsDue, feeIsOverdue, formatFeeDate, markFeePaid, money, todayMendoza } from '../lib/fees'
 import { WorkoutList } from './HistoryPages'
 
 export function TrainerHome() {
   const [clients, setClients] = useState<Profile[]>([])
-  const [assignments, setAssignments] = useState<RoutineAssignment[]>([])
+  const [routineCount, setRoutineCount] = useState(0)
   const [pendingPay, setPendingPay] = useState(0)
   const [overduePay, setOverduePay] = useState(0)
   const [pendingSurveys, setPendingSurveys] = useState(0)
   const [recentWorkouts, setRecentWorkouts] = useState(0)
   const [activity, setActivity] = useState<{ id: string; text: string }[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     if (!supabase) return
@@ -23,7 +24,7 @@ export function TrainerHome() {
     const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
     Promise.all([
       client.from('profiles').select('*').eq('role', 'client').order('display_name'),
-      client.from('routine_assignments').select('*'),
+      client.from('routines').select('id', { count: 'exact', head: true }).not('client_id', 'is', null),
       client.from('profiles').select('fee_due_on').eq('role', 'client'),
       client.from('profiles').select('fee_due_on').eq('role', 'client'),
       client.from('survey_assignments').select('id', { count: 'exact', head: true }).is('completed_at', null),
@@ -36,10 +37,12 @@ export function TrainerHome() {
     ]).then(([c, a, pay, dueRows, surveys, recent, workouts, wellness, answered, routines, paid]) => {
       if (c.error || a.error) {
         setError(c.error?.message || a.error?.message || 'Error al cargar')
+        setLoaded(true)
         return
       }
       setClients((c.data || []) as Profile[])
-      setAssignments((a.data || []) as RoutineAssignment[])
+      setRoutineCount(a.count || 0)
+      setLoaded(true)
       const today = todayMendoza()
       const dueRowsList = (pay.data || []) as { fee_due_on: string | null }[]
       setPendingPay(dueRowsList.filter((row) => feeIsDue(row.fee_due_on, today)).length)
@@ -85,6 +88,7 @@ export function TrainerHome() {
         <Phrase />
         <p className="page-lead">Creá clientes, armá rutinas y asignalas. Ellos entran con el usuario y la contraseña que les pases.</p>
         {error && <p className="error notice">{error}</p>}
+        {!loaded && <p className="muted">Cargando panel…</p>}
         <div className="dash-grid">
           <Link className="stat" to="/clientes">
             <strong>{clients.filter((client) => client.active !== false).length}</strong>
@@ -109,8 +113,8 @@ export function TrainerHome() {
         </div>
       </section>
       <section className="card" style={{ marginTop: 16 }}>
-        <h2>Asignaciones</h2>
-        <p className="muted">{assignments.length} {assignments.length === 1 ? 'rutina asignada' : 'rutinas asignadas'}</p>
+        <h2>Rutinas</h2>
+        <p className="muted">{loaded ? `${routineCount} ${routineCount === 1 ? 'rutina de alumno' : 'rutinas de alumnos'}` : 'Cargando rutinas…'}</p>
         <div className="action-row">
           <Link className="btn" to="/plan">Armar rutina por días</Link>
           <Link className="btn secondary" to="/reportes">Reportes</Link>
@@ -120,7 +124,8 @@ export function TrainerHome() {
       </section>
       <section>
         <h2>Actividad reciente</h2>
-        {activity.length === 0 && <p className="empty">Todavía no hay actividad para mostrar.</p>}
+        {!loaded && <p className="muted">Cargando actividad…</p>}
+        {loaded && activity.length === 0 && <p className="empty">Todavía no hay actividad para mostrar.</p>}
         {activity.map((item) => (
           <div className="person-card" key={item.id}><span>{item.text}</span></div>
         ))}
@@ -148,6 +153,7 @@ export function ClientsPage() {
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const today = todayMendoza()
 
   async function refresh() {
@@ -155,6 +161,7 @@ export function ClientsPage() {
     const { data, error: loadError } = await supabase.from('profiles').select('*').eq('role', 'client').order('display_name')
     if (loadError) setError(loadError.message)
     else setClients((data || []) as Profile[])
+    setLoaded(true)
   }
 
   useEffect(() => {
@@ -282,7 +289,8 @@ export function ClientsPage() {
       <input id="clientSearch" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nombre o usuario" />
       {message && <p className="ok notice">{message}</p>}
       {error && <p className="error notice">{error}</p>}
-      {clients.length === 0 && <p className="empty">Todavía no hay clientes.</p>}
+      {!loaded && <p className="muted">Cargando clientes…</p>}
+      {loaded && clients.length === 0 && <p className="empty">Todavía no hay clientes.</p>}
       {clients.length > 0 && visible.length === 0 && <p className="empty">No hay clientes con esa búsqueda.</p>}
       {visible.map((client) => (
         <div className="client-row" key={client.id}>

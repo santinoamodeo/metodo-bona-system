@@ -2,7 +2,7 @@ import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { OfflineBanner } from './components/OfflineBanner'
 import { brandLogo, ThemeToggle, useTheme } from './components/ThemeToggle'
 import { AuthProvider, useAuth } from './lib/auth'
-import { ClientHome, WorkoutPage } from './pages/ClientHome'
+import { ClientHome } from './pages/ClientHome'
 import { LoginPage } from './pages/LoginPage'
 import { PaymentsPage, ProgressPage, ReportsPage, SurveysPage } from './pages/OpsPages'
 import { ClientDetailPage, ClientHistoryPage, WorkoutDetailPage } from './pages/HistoryPages'
@@ -91,7 +91,7 @@ function Shell() {
           {isTrainer && <Route path="/plan" element={<PlanPage />} />}
           {isTrainer && <Route path="/reportes" element={<ReportsPage />} />}
           <Route path="/pagos" element={<PaymentsPage />} />
-          {!isTrainer && <Route path="/rutina/:assignmentId" element={<WorkoutPage />} />}
+          {!isTrainer && <Route path="/rutina/:assignmentId" element={<Navigate to="/" replace />} />}
           {!isTrainer && <Route path="/dia/:dayId" element={<DaySessionPage />} />}
           {!isTrainer && <Route path="/historial" element={<ClientHistoryPage />} />}
           {!isTrainer && <Route path="/progreso" element={<ProgressPage />} />}
